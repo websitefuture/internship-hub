@@ -163,14 +163,17 @@ export async function searchInternships(opts: {
       if (seen.has(id)) continue;
       const description = (r.description ?? "").replace(/\s+/g, " ").trim();
       const combinedText = `${r.title ?? ""} ${description}`;
+      // Adzuna pins jobs listed only as "International" onto the district of that name in Seattle.
+      // They are overseas or remote, so they get no location rather than a false short distance.
+      const nowhere = /^International\b(?! District)/i.test(r.location?.display_name ?? "");
       seen.set(id, {
         id,
         title: r.title ?? "Internship",
         company: r.company?.display_name ?? "Company not listed",
         // "Santa Clara, Santa Clara County" says the same thing twice.
         locationLabel: r.location?.display_name?.replace(/^(.+?), [^,]* County$/, "$1") ?? opts.cityLabel,
-        lat: typeof r.latitude === "number" ? r.latitude : null,
-        lng: typeof r.longitude === "number" ? r.longitude : null,
+        lat: !nowhere && typeof r.latitude === "number" ? r.latitude : null,
+        lng: !nowhere && typeof r.longitude === "number" ? r.longitude : null,
         description,
         category: r.category?.label ?? "",
         url: r.redirect_url ?? "",
