@@ -53,12 +53,12 @@ interface Props {
   onChange: () => void;
 }
 
-// One number a student can read at a glance: how good this one is for them, out of ten.
+// One number a student can read at a glance: how good this one is for them, out of 100.
 function Score({ s }: { s: number }) {
   return (
-    <p className="score" aria-label={`Score ${s / 10} out of 10`}>
-      {s >= 100 ? "10" : (s / 10).toFixed(1)}
-      <span>/10</span>
+    <p className="score" aria-label={`Score ${Math.min(100, Math.round(s))} out of 100`}>
+      {Math.min(100, Math.round(s))}
+      <span>/100</span>
     </p>
   );
 }
@@ -151,7 +151,7 @@ function Posted(p: Props) {
   );
 }
 
-function Leads(p: Props & { kind: LeadKind; list: Ranked[]; title: string; sub: string; none: string }) {
+function Leads(p: Props & { kind: LeadKind; list: Ranked[]; title: string; none: string }) {
   const [shown, setShown] = useState(p.kind === "company" ? PAGE : PAGE / 2);
   const { running, left, size } = p.batch[p.kind];
   // Everything the AI has read is always on screen, and what is on screen runs by score.
@@ -164,7 +164,6 @@ function Leads(p: Props & { kind: LeadKind; list: Ranked[]; title: string; sub: 
   return (
     <section className="part" id={id} aria-labelledby={`h-${id}`}>
       <h2 id={`h-${id}`}>{p.title}</h2>
-      {p.sub && <p className="part-sub">{p.sub}</p>}
       {p.coldState === "loading" ? (
         <p className="reading wait">Searching</p>
       ) : p.coldState === "failed" ? (
@@ -264,7 +263,6 @@ export function Matches(p: Props) {
             kind="company"
             list={p.companies}
             title="Companies to email"
-            sub="No posted opening, so ask for one."
             none={`No companies in ${p.field} within your distance.`}
           />
           {p.projects && (
@@ -273,7 +271,6 @@ export function Matches(p: Props) {
               kind="project"
               list={p.projects}
               title="Small businesses to help"
-              sub=""
               none="None within your distance."
             />
           )}

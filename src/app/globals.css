@@ -1522,7 +1522,7 @@ select:focus {
 /* ---------- one row ---------- */
 .matches li {
   display: grid;
-  grid-template-columns: 76px minmax(0, 1fr) auto;
+  grid-template-columns: 82px minmax(0, 1fr) auto;
   gap: 8px 20px;
   align-items: center;
   padding: 24px 0;
@@ -1553,7 +1553,7 @@ select:focus {
 }
 @media (max-width: 680px) {
   .matches li {
-    grid-template-columns: 58px minmax(0, 1fr);
+    grid-template-columns: 74px minmax(0, 1fr);
     gap: 14px 12px;
     align-items: start;
     padding: 22px 0;

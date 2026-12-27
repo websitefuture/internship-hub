@@ -44,7 +44,7 @@ export default function Dial({ list, size }: DialProps) {
     });
 
   return (
-    <svg
+    <svg overflow="visible"
       width={size}
       height={size}
       viewBox={`0 0 ${size} ${size}`}
