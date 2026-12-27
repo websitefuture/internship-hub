@@ -14,6 +14,7 @@ import type { Answers, DriveTime, LocationAnswer, RawListing, RoleKey } from "@/
 const PRELIM_RADIUS_MILES = 300;
 const PRELIM_CAP = 50;
 const HS_BUSINESS_CAP = 60;
+const HS_BUSINESS_CAP_PRO = 600;
 
 const isContactable = (r: RawListing) => Boolean(r.websiteUrl || r.phone || r.contactEmail);
 
@@ -24,7 +25,7 @@ export async function POST(req: Request) {
   // route always answers for itself, with whatever it managed to find, before then.
   const deadline = new Deadline(SEARCH_BUDGET_MS);
   const body = await req.json();
-  const { answers, loc, osm } = body as { answers: Answers; loc: LocationAnswer; osm?: unknown };
+  const { answers, loc, osm, pro, cold } = body as { answers: Answers; loc: LocationAnswer; osm?: unknown; pro?: boolean; cold?: boolean };
 
   if (!loc || typeof loc.lat !== "number" || typeof loc.lng !== "number") {
     return NextResponse.json({ error: "Missing location" }, { status: 400 });
@@ -33,7 +34,7 @@ export async function POST(req: Request) {
   // High-school searches: the business records the student's browser fetched from Overpass
   // (see lib/overpass.ts). Untrusted, so sanitized; absent when the browser's query failed.
   const elements = sanitizeElements(osm);
-  return streamWithKeepAlive(search(answers, loc, deadline, elements));
+  return streamWithKeepAlive(search(answers, loc, deadline, elements, pro === true, cold === true));
 }
 
 // Sends the search result as JSON once it is ready, with a single space before it every
@@ -76,7 +77,7 @@ function streamWithKeepAlive(work: Promise<Response>): Response {
   });
 }
 
-async function search(answers: Answers, loc: LocationAnswer, deadline: Deadline, elements: OverpassElement[] = []): Promise<Response> {
+async function search(answers: Answers, loc: LocationAnswer, deadline: Deadline, elements: OverpassElement[] = [], pro = false, cold = false): Promise<Response> {
   // Reverse-geocode server-side so we always search with a real place name
   // "your current location" (the label from the browser geolocation path) would
   // otherwise be sent straight to the jobs API as junk search text.
@@ -96,7 +97,7 @@ async function search(answers: Answers, loc: LocationAnswer, deadline: Deadline,
   // almost nothing real). So instead of searching job postings, this finds real nearby
   // businesses (via OpenStreetMap) that fit the student's interests and drafts a cold-pitch
   // email, every result here is a suggested outreach target, never a confirmed opening.
-  if (answers.stage === "hs") {
+  if (answers.stage === "hs" || cold) {
     const radiusMiles = radiusMilesForAnswers(answers.max);
     const roles: RoleKey[] = (answers.role || []).filter((r): r is RoleKey => r !== "other");
 
@@ -117,23 +118,40 @@ async function search(answers: Answers, loc: LocationAnswer, deadline: Deadline,
       return NextResponse.json({ results: [], coverage: true, coldOutreach: true, hsRadiusMiles: radiusMiles, hsCity: cityLabel });
     }
 
+    // Five branches of one coffee chain are one answer, not five: only the nearest is kept.
+    const chains = new Set<string>();
     const capped = raw
       .map((r) => ({ r, dist: miles(loc.lat, loc.lng, r.lat!, r.lng!) }))
       .sort((a, b) => a.dist - b.dist)
-      .slice(0, HS_BUSINESS_CAP)
+      .filter(({ r }) => {
+        if (!r.chain) return true;
+        const name = r.company.toLowerCase();
+        return !chains.has(name) && Boolean(chains.add(name));
+      })
+      .slice(0, pro ? HS_BUSINESS_CAP_PRO : HS_BUSINESS_CAP)
       .map((x) => x.r);
+
+    // The nearest ones get real drive times and a website check. The rest of a wide search use an
+    // estimated distance, because the free routing service takes about 100 places at a time.
+    const near = capped.slice(0, HS_BUSINESS_CAP);
 
     // Drive times and the website check run side by side, each within the request's budget.
     const [driveResult, dead] = await Promise.all([
       getDriveTimes(
         { lat: loc.lat, lng: loc.lng },
-        capped.map((l) => ({ lat: l.lat!, lng: l.lng! })),
+        near.map((l) => ({ lat: l.lat!, lng: l.lng! })),
         deadline,
       ).catch(() => undefined), // scoreLive falls back to a straight-line estimate per listing
-      deadLinks(capped.flatMap((l) => (l.websiteUrl ? [l.websiteUrl] : [])), deadline),
+      deadLinks(near.flatMap((l) => (l.websiteUrl ? [l.websiteUrl] : [])), deadline),
     ]);
-    const driveTimes: (DriveTime | null)[] | undefined = driveResult;
-    for (const l of capped) if (l.websiteUrl && dead.has(l.websiteUrl)) l.websiteUrl = null;
+    // Road miles and straight-line miles cannot share a list: the straight ones look closer than
+    // they are and jump the queue. Places without a route get their straight line stretched by
+    // how much longer real roads turned out to be around here (1.3 if nothing was routed).
+    const straight = capped.map((r) => miles(loc.lat, loc.lng, r.lat!, r.lng!));
+    const ratios = (driveResult ?? []).flatMap((t, i) => (t.miles && straight[i] > 0.2 ? [t.miles / straight[i]] : [])).sort((a, b) => a - b);
+    const stretch = Math.min(2, Math.max(1, ratios[Math.floor(ratios.length / 2)] ?? 1.3));
+    const driveTimes: DriveTime[] = capped.map((_, i) => ({ minutes: driveResult?.[i]?.minutes ?? null, miles: driveResult?.[i]?.miles ?? straight[i] * stretch }));
+    for (const l of near) if (l.websiteUrl && dead.has(l.websiteUrl)) l.websiteUrl = null;
 
     // Businesses with a website, phone, or email come first, in score order; the ones a student
     // could only visit in person follow. A listed website or phone is also what lets a student

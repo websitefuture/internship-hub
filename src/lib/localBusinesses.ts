@@ -319,6 +319,7 @@ export async function fetchLocalBusinesses(opts: {
       matchTag: tag?.value ?? null,
       sourceUpdated: el.timestamp ?? null,
       addressIsStreet: Boolean(tags["addr:street"]),
+      chain: Boolean(tags["brand:wikidata"]),
       source: "OpenStreetMap",
     });
   }

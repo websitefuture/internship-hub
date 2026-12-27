@@ -25,7 +25,8 @@ export default function PrivacyPage() {
       <h2>The short version</h2>
       <ul>
         <li>If you use the site without an account, your answers stay in your own browser.</li>
-        <li>If you sign in with Google, your answers and shortlist are saved so they are there next time.</li>
+        <li>If you sign in with Google, your answers, shortlist and tracker are saved so they are there next time.</li>
+        <li>An AI reads business websites and writes pitches. It is never given your name, school or contact details.</li>
         <li>We never sell your data, and we do not run advertising trackers.</li>
         <li>
           You can have everything deleted at any time. See <a href="#deletion">Deleting your data</a>.
@@ -38,16 +39,44 @@ export default function PrivacyPage() {
       <h3>Without an account</h3>
       <p>
         We ask for nothing: no name, no email. Your questionnaire answers and shortlist are stored only in your own
-        browser (in <code>localStorage</code>) and are not sent to our database. Clearing your browser data removes
-        them.
+        browser (in <code>localStorage</code>) and are not sent to our database. The same goes for your tracker and the
+        emails you draft. Clearing your browser data removes them.
       </p>
 
       <h3>Signed in with Google</h3>
       <p>
         Signing in tells us your Google account name and email address. We store only the email address, to find
         your saved answers again; the name is not stored. We do not receive your Google password, and we do not have
-        access to your Gmail, contacts, or files. Your questionnaire answers and your generated shortlist are saved to
-        our database, keyed to your email address, so they can be restored when you return.
+        access to your Gmail, contacts, or files. Your questionnaire answers, your generated shortlist and your tracker
+        (the businesses you wrote to, the text of those emails, and how each one answered) are saved to our database,
+        keyed to your email address, so they can be restored when you return.
+      </p>
+
+      <h3>The details in your emails</h3>
+      <p>
+        The name, grade, school, contact and free times you type into “Your details” are kept only in your browser and
+        filled into your drafts there. One exception: if you are signed in, an email you edit or mark as sent is
+        saved with your tracker, and its text includes whatever you filled in.
+      </p>
+
+      <h3>What the AI sees</h3>
+      <p>
+        When a business is read, our server opens a few pages of its public website and sends that text to an AI model,
+        along with the business’s name and type and the kind of work you asked for. Whether you are in high school or
+        not is included so the project suits you. The pitch it writes is kept so the next student does not have to
+        wait for it. Follow-ups are written from the business’s name and the project idea only. In a mock interview,
+        the AI sees the answers you type, and we do not save them, so leave out anything private.
+      </p>
+      <p>
+        To share the free AI fairly, we count requests against a scrambled code made from your IP address and browser.
+        The code changes every day, and we do not store the address itself.
+      </p>
+
+      <h3>Replies you report</h3>
+      <p>
+        When you tell the tracker that a business said yes, said no or did not reply, we store the business, its type,
+        the answer and a scrambled random ID from your browser. There is no name or email with it. Those counts move
+        businesses up or down for every student. Tapping the same answer again withdraws the report.
       </p>
 
       <h3>Location</h3>
@@ -96,8 +125,8 @@ export default function PrivacyPage() {
           strictly necessary for that feature. Signing out clears it.
         </li>
         <li>
-          <strong>Browser storage</strong> (<code>localStorage</code>), used to remember your answers and shortlist on
-          your own device so the site does not ask you everything twice.
+          <strong>Browser storage</strong> (<code>localStorage</code>), used to remember your answers, shortlist, drafts, tracker
+          and details on your own device so the site does not ask you everything twice.
         </li>
         <li>
           <strong>A random device ID</strong> in the same storage, used only to count visits as described under
@@ -120,6 +149,18 @@ export default function PrivacyPage() {
         </li>
         <li>
           <strong>Supabase</strong>: the database that stores saved answers and shortlists for signed-in users.
+        </li>
+        <li>
+          <strong>Cloudflare</strong>: runs the AI model and stores the finished pitches and the anonymous reply
+          counts. It receives what is listed under “What the AI sees”.
+        </li>
+        <li>
+          <strong>The businesses’ own websites</strong>: our server opens them, so they see a visit from us, not from
+          you. If you click through to one, it sees you as any visitor.
+        </li>
+        <li>
+          <strong>Your email service</strong>: when you approve an email, the draft opens there and you send it
+          yourself.
         </li>
         <li>
           <strong>Netlify</strong>: hosts the site. Standard server logs, including IP addresses, are processed as part
@@ -170,12 +211,13 @@ export default function PrivacyPage() {
       <p>You have two routes, depending on how you used the site:</p>
       <ul>
         <li>
-          <strong>No account</strong>: your data is only in your browser. Use “Start over” in the app, or clear your
-          browser data for this site.
+          <strong>No account</strong>: your data is only in your browser. Use <strong>Clear my data</strong> at the top of the page, or
+          clear your browser data for this site. The button also withdraws any replies you reported.
         </li>
         <li>
           <strong>Signed in</strong>: use the <strong>Delete my saved data</strong> button on the results screen to
-          erase your saved answers and shortlist from our database immediately. You can also email{" "}
+          erase your saved answers, shortlist and tracker from our database, and withdraw the replies you reported
+          from that browser, immediately. You can also email{" "}
           <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a> to request deletion, and we will action it.
         </li>
       </ul>
@@ -186,8 +228,8 @@ export default function PrivacyPage() {
 
       <h2>What we deliberately do not collect</h2>
       <p>
-        We do not ask for your address, phone number, school name, date of birth, or any document. The email field
-        without an account is optional, and the site works if you leave it blank.
+        We do not ask for your home address, date of birth, or any document. Your school name and contact details are
+        asked for only to fill in your own drafts, as described above, and the site works if you leave them blank.
       </p>
 
       <h2>Where results come from</h2>

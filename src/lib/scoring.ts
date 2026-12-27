@@ -45,11 +45,14 @@ const RELEVANCE_FLOOR_MIN = 0.5;
 // scoring how central that exact business type is to the requested role, e.g. an IT office is
 // a strong match for "eng" (it's literally the tech-company proxy) but only a weak, generic
 // match for "ops" or "marketing" (included there only as a loose stand-in for "office job").
+const PUBLIC_FACING = { bakery: 1, florist: 1, books: 0.95, gift: 0.95, cafe: 0.95, coffee: 0.95, ice_cream: 0.95, art: 0.95, pet: 0.9, toys: 0.9, garden_centre: 0.9, bicycle: 0.9, clothes: 0.85, restaurant: 0.85, hairdresser: 0.8 };
+const CHAIN_PENALTY = 0.4;
+
 const ROLE_TAG_WEIGHTS: Partial<Record<RoleKey, Record<string, number>>> = {
-  marketing: { advertising_agency: 1, marketing: 1, publisher: 0.85, newspaper: 0.85, it: 0.55 },
-  ops: { consulting: 0.9, financial: 0.8, coworking: 0.75, company: 0.7, it: 0.55 },
+  marketing: { ...PUBLIC_FACING, advertising_agency: 1, marketing: 1, publisher: 0.85, newspaper: 0.85, it: 0.55 },
+  ops: { bakery: 0.8, florist: 0.8, books: 0.8, gift: 0.8, bicycle: 0.8, pet: 0.8, garden_centre: 0.8, consulting: 0.9, financial: 0.8, coworking: 0.75, company: 0.7, it: 0.55 },
   eng: { engineer: 1, computer: 0.9, it: 0.9, telecommunication: 0.85 },
-  design: { architect: 1, photographer: 0.9, sign_maker: 0.75, it: 0.55 },
+  design: { ...PUBLIC_FACING, architect: 1, photographer: 0.9, sign_maker: 0.75, it: 0.55 },
   data: { research: 1, it: 0.6 },
   trades: { electrician: 1, plumber: 1, hvac: 0.95, carpenter: 0.95, roofer: 0.9, painter: 0.85, metal_construction: 0.85 },
   healthcare: { clinic: 1, dentist: 1, veterinary: 0.9, pharmacy: 0.8 },
@@ -197,7 +200,7 @@ export function scoreLive(
       cs = t <= budget ? 1 - 0.5 * (t / budget) : Math.max(0, 0.5 - (t - budget) / budget);
     }
 
-    const fit = listing.coldOutreach ? coldOutreachRoleFit(roles, customWords, listing) : roleFit(roles, customWords, listing);
+    const fit = listing.coldOutreach ? coldOutreachRoleFit(roles, customWords, listing) * (listing.chain ? CHAIN_PENALTY : 1) : roleFit(roles, customWords, listing);
     const pay = payFit(a.pay, listing);
     const mode = modeFit(a.mode, listing.remoteGuess);
     let s = w.commute * cs + w.fit * fit + w.pay * pay + w.mode * mode;

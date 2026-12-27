@@ -116,6 +116,9 @@ export interface RawListing {
   // (which may only state facts the search returned): whether locationLabel is a real street
   // address rather than the town name used when the record has none.
   addressIsStreet?: boolean;
+  // OpenStreetMap links it to a known brand, so it is part of a chain. Those hire through head
+  // office and rarely answer a student, so they rank lower and the scout skips them.
+  chain?: boolean;
   // Which provider this came from, shown on the result so a student can see that the app
   // searches several places and judge each listing by where it originated.
   source?: string;
@@ -129,4 +132,46 @@ export interface ScoredListing extends RawListing {
   parts: LiveScoreParts;
   best: [string, number];
   worst: [string, number];
+}
+
+// What the AI worked out about one business after reading its public website (lib/pitch.ts).
+export type PitchFit = "good" | "possible" | "long";
+export interface Pitch {
+  fit: PitchFit;
+  reason: string;
+  project: string;
+  subject: string;
+  noticed: string; // empty unless `quote` was really found on the site
+  offer: string;
+  quote: string;
+  quoteUrl: string;
+  readSite: boolean;
+  email: string; // a contact address linked on the business's own site, or ""
+}
+
+// How a business answered, as reported by the student. "none" is no reply.
+export type ReplyResult = "yes" | "no" | "none";
+
+// One business the student is working on. Kept in their browser, and with their account if they
+// are signed in. `subject` and `body` are the student's own edited draft.
+export interface TrackItem {
+  listing: ScoredListing;
+  subject: string;
+  body: string;
+  project?: string;
+  offer?: string;
+  status: "draft" | "sent" | ReplyResult;
+  sentAt?: number;
+  followUp?: string;
+  followUpSentAt?: number;
+  updatedAt: number;
+}
+
+export interface Tally {
+  yes: number;
+  total: number;
+}
+export interface Learned {
+  tags: Record<string, Tally>;
+  biz: Record<string, Tally>;
 }

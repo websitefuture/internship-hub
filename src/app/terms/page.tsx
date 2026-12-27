@@ -17,22 +17,23 @@ export default function TermsPage() {
       <p className="legal-meta">Last updated {POLICY_UPDATED}</p>
 
       <p className="legal-lede">
-        These are the rules for using {SITE_NAME}. It is a free tool with no accounts to pay for and nothing to buy,
-        so these terms are mostly about what the site does and does not promise.
+        These are the rules for using {SITE_NAME}. It is a free tool with nothing to buy today, so these terms are mostly about what the site does and does not promise.
       </p>
 
       <h2>What this service is</h2>
       <p>
         {SITE_NAME} asks you nine questions and returns a ranked list. Depending on your answers that list is either
         live internship listings from a third-party jobs API, or real nearby businesses drawn from OpenStreetMap that
-        have <strong>not</strong> advertised a role. For the second kind it also drafts a cold email you can
-        personalise and send yourself.
+        have <strong>not</strong> advertised a role. For the second kind, an AI reads the business’s public website,
+        predicts whether it could use a student, and drafts an email you can change and send yourself. Nothing is
+        sent until you approve it.
       </p>
 
       <h2>It is free</h2>
       <p>
-        There is no charge, no subscription, no trial, and no payment details are ever collected. Because nothing is
-        sold, there is nothing to refund.
+        There is no charge today and no payment details are collected. Nest Pro is also free while it is being tested.
+        We plan to charge about $10 a month for it later. If that happens you will be asked first: turning Nest Pro on
+        now does not sign you up for anything.
       </p>
 
       <h2>Who can use it</h2>
@@ -60,6 +61,11 @@ export default function TermsPage() {
           public OpenStreetMap data and may be out of date.
         </li>
         <li>
+          <strong>The AI can be wrong.</strong> Its predictions are guesses from a public website, not something the
+          business told us. Read every draft before you send it, and check anything it says about the business.
+          Interview coaching is practice, not professional advice.
+        </li>
+        <li>
           <strong>Scores and distances are estimates.</strong> Ranking is our own calculation. Drive times use a
           routing service where available and a straight-line estimate otherwise.
         </li>
@@ -73,7 +79,8 @@ export default function TermsPage() {
       <p>When you contact a business you found here, you are acting as yourself, not on our behalf. Please:</p>
       <ul>
         <li>Personalise the drafted email rather than sending it unchanged, and be honest in it about who you are.</li>
-        <li>Contact a business once, and respect it if they say no or do not reply.</li>
+        <li>Contact a business once, with at most one follow-up, and respect it if they say no or do not reply.</li>
+        <li>Report replies truthfully. Other students’ results depend on them.</li>
         <li>Do not use the site or its drafted emails to send bulk or automated messages.</li>
         <li>Do not scrape, overload, or attempt to break the site or the services behind it.</li>
       </ul>

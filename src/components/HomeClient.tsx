@@ -1,94 +1,56 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { signIn, signOut, useSession } from "next-auth/react";
-import Dial, { type DialPoint } from "@/components/Dial";
+import type { DialPoint } from "@/components/Dial";
+import { Pin } from "@/components/nest/Brand";
+import { Landing } from "@/components/nest/Landing";
+import { Matches } from "@/components/nest/Matches";
+import { PitchPanel } from "@/components/nest/PitchPanel";
+import { Practice } from "@/components/nest/Practice";
+import { Pro } from "@/components/nest/Pro";
+import { Scout, SCOUT_BATCH } from "@/components/nest/Scout";
+import { followUpDue, Tracker } from "@/components/nest/Tracker";
+import { aiErrorText, fetchLearned, fetchPitch, forgetReplies, reportReply } from "@/lib/clientApi";
+import { NO_DETAILS, type Details } from "@/lib/email";
+import { GMAIL_SCOPE, GMAIL_SEND } from "@/lib/flags";
 import { bearing } from "@/lib/geo";
+import { rankWithLearning } from "@/lib/learning";
 import { QUESTIONS } from "@/lib/questions";
-import { radiusMilesForAnswers, searchOsmFromBrowser, type OverpassElement } from "@/lib/overpass";
+import { radiusMilesForAnswers, SCAN_FREE, SCAN_PRO, searchOsmFromBrowser, slimElements, type OverpassElement } from "@/lib/overpass";
 import { load, save } from "@/lib/storage";
-import type { Answers, GeoResult, LocationAnswer, Question, RoleKey, ScoredListing, UserProfile } from "@/lib/types";
+import type { Answers, GeoResult, Learned, LocationAnswer, Pitch, Question, ReplyResult, RoleKey, ScoredListing, TrackItem, UserProfile } from "@/lib/types";
 
-type View = "landing" | "auth" | "q" | "res";
+type View = "landing" | "auth" | "q" | "res" | "track" | "practice" | "pro";
+type TrackerState = { items: Record<string, TrackItem>; pro: boolean };
+const EMPTY_TRACKER: TrackerState = { items: {}, pro: false };
+// The AI scout's last run: the work the student asked for and the businesses it read, in order.
+type ScoutState = { role: string; ids: string[] };
+const NO_SCOUT: ScoutState = { role: "", ids: [] };
 
-const STRONG: Record<string, (d: number | null) => string> = {
-  Commute: (d) => (d === null ? "remote, so distance is not a factor" : `${Math.round(d)} miles away`),
-  "Role fit": () => "the listing matches what you asked for",
-  Pay: () => "it looks like a paid role",
-  Mode: () => "the in-person/remote setup is what you wanted",
+const roleLabels = (a: Answers): string[] => {
+  const labels = new Map(QUESTIONS.find((q) => q.k === "role")!.o!.map(([v, l]) => [v, l]));
+  return (a.role ?? []).map((r) => (r === "other" ? (a.roleOther ?? "").trim() : (labels.get(r) ?? r))).filter(Boolean);
 };
-const WEAK: Record<string, (d: number | null) => string> = {
-  Commute: (d) => (d === null ? "fully remote" : `${Math.round(d!)} miles is a long way`),
-  "Role fit": () => "the listing is further from what you asked for",
-  Pay: () => "pay isn't confirmed, or doesn't look paid",
-  Mode: () => "the in-person/remote setup isn't quite what you wanted",
+// What the scout looks for first: the student's own words if they gave any, else their first pick.
+const FIRST_ROLE: Partial<Record<RoleKey, string>> = {
+  marketing: "run their Instagram",
+  ops: "help run the business day to day",
+  eng: "fix up their website",
+  design: "design flyers and menus",
+  data: "organize their data and research",
+  trades: "help with hands-on work",
+  healthcare: "help at the front desk",
+  hospitality: "help with food and events",
+  retail: "help customers",
 };
-
-function why(c: ScoredListing): string {
-  const s = STRONG[c.best[0]](c.d);
-  const w = WEAK[c.worst[0]](c.d);
-  return c.best[1] - c.worst[1] < 0.25 ? `Solid on everything: ${s}.` : `Ranks here because ${s}, though ${w}.`;
-}
-
-function band(d: number | null, lim: number): "near" | "mid" | "far" | null {
-  if (d === null || d === undefined) return null;
-  return d <= lim ? "near" : d <= lim * 2 ? "mid" : "far";
-}
-
-function Pill({ d, lim }: { d: number | null; lim: number }) {
-  if (d === null || d === undefined) return <span className="pill pill-muted">Remote</span>;
-  const cls = d <= lim ? "pill-near" : d <= lim * 2 ? "pill-mid" : "pill-far";
-  return <span className={`pill ${cls}`}>{Math.round(d)} mi</span>;
-}
-
-// Deterministic pastel avatar (color + initial) for a company/business name, same palette
-// family as the near/mid/far distance colors plus two extras so cards don't all look alike.
-const AVATAR_PALETTE = [
-  { bg: "#FFE4D6", fg: "#E0400F" },
-  { bg: "#ECFFAD", fg: "#4A5C00" },
-  { bg: "#DFF3E8", fg: "#0E7C66" },
-  { bg: "#FFE9A8", fg: "#8A6D14" },
-  { bg: "#E1E9FF", fg: "#2E4E9C" },
-  { bg: "#F1E1FF", fg: "#6B3FA0" },
-];
-function avatarStyle(name: string): { background: string; color: string } {
-  let h = 0;
-  for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) >>> 0;
-  const c = AVATAR_PALETTE[h % AVATAR_PALETTE.length];
-  return { background: c.bg, color: c.fg };
-}
-function initial(name: string): string {
-  const m = name.trim().match(/[A-Za-z0-9]/);
-  return m ? m[0].toUpperCase() : "?";
-}
+const roleLabel = (a: Answers): string => {
+  const own = (a.role ?? []).includes("other") ? (a.roleOther ?? "").trim() : "";
+  return own ? `help with ${own}`.slice(0, 60) : (FIRST_ROLE[(a.role ?? [])[0] as RoleKey] ?? "run their Instagram");
+};
 
 const GUEST: UserProfile = { name: "Guest", email: "" };
-
-function payLabel(c: ScoredListing): string {
-  if (c.salaryMin || c.salaryMax) {
-    const lo = c.salaryMin ? Math.round(c.salaryMin).toLocaleString() : null;
-    const hi = c.salaryMax ? Math.round(c.salaryMax).toLocaleString() : null;
-    const range = lo && hi && lo !== hi ? `${lo}–${hi}` : lo || hi;
-    return `${c.salaryIsPredicted ? "Est. " : ""}${range}/yr`;
-  }
-  return c.unpaidMentioned ? "Unpaid" : "Pay not listed";
-}
-
-// Every result says where it came from. The app searches several places at once and they are
-// not equivalent: a posting read off a company's own board links to the real application page,
-// while a cold-outreach suggestion is a business that never advertised a role at all. A
-// student deciding how much to trust a result deserves to know which one they are looking at.
-function sourceNote(c: ScoredListing): string {
-  const src = c.source || "Adzuna";
-  if (c.coldOutreach) {
-    // OpenStreetMap entries can be a decade old, and a business that nobody has edited since
-    // 2009 is worth phoning before visiting.
-    const year = c.sourceUpdated ? new Date(c.sourceUpdated).getFullYear() : null;
-    return year && !Number.isNaN(year) ? `Business listing from ${src}, last updated ${year}` : `Business listing from ${src}`;
-  }
-  return `Listing from ${src}`;
-}
 
 function csvDownload(res: ScoredListing[]) {
   const rows: (string | number)[][] = [["Rank", "Title", "Company", "Miles", "Location", "Score", "Listing"]];
@@ -122,19 +84,6 @@ function isAnswerEmpty(q: Question, answers: Answers): boolean {
   if (q.type === "many") return !(Array.isArray(v) && v.length);
   return !v;
 }
-
-// What the cold email is allowed to say about a business: only facts the search returned, each
-// with its source. Nothing here is guessed, summarised or embellished, because a cold email that
-// opens with a made-up detail about someone's business is the worst first impression there is,
-// and the student has no way to catch it. Anything the email needs beyond these is a bracketed
-// blank the student fills in from something they checked themselves.
-function verifiedFacts(c: ScoredListing): { said: string; source: string }[] {
-  const src = c.source || "OpenStreetMap";
-  const facts = [{ said: `its name, ${c.company}`, source: src }];
-  if (c.addressIsStreet) facts.push({ said: `its address, ${c.locationLabel}`, source: src });
-  return facts;
-}
-
 // What gets saved (in this browser, or to a signed-in account) is a coarsened copy of the
 // answers: the location rounded to three decimals, about 100 metres. The search itself uses the
 // exact point for the visit it runs, but a saved copy has no reason to pinpoint a student's home,
@@ -145,256 +94,6 @@ function forStorage(a: Answers): Answers {
   return { ...a, loc: { ...a.loc, lat: r(a.loc.lat), lng: r(a.loc.lng) } };
 }
 
-function draftEmail(c: ScoredListing): { subject: string; body: string } {
-  if (c.coldOutreach) {
-    // Each clause appears only when the matching fact came back from the search. The OSM
-    // category is left out on purpose: it is whatever a mapper tagged, and in Campbell it called
-    // a fine-arts gallery and a flooring shop "architecture firms". A wrong guess about what a
-    // business does is the worst line a student could send it.
-    const where = c.addressIsStreet ? ` at ${c.locationLabel}` : "";
-    return {
-      subject: `Local student interested in ${c.company}`,
-      body: `Hi ${c.company} team,
-
-My name is [Your Name], a [grade] student at [Your School]. I came across ${c.company}${where}, and I'd love the chance to learn from your team, whether that's an internship, shadowing, or helping out with whatever would be useful.
-
-[Why ${c.company} specifically: something you have checked yourself, like their website, a visit, or someone who works there. If you don't have anything yet, leave this out rather than guess.]
-
-[Any relevant skills, classes, or projects.]
-
-Would you be open to a short conversation about whether there's a way I could help? I'm available [your availability] and can come by in person if that's easier.
-
-Thank you for your time,
-[Your Name]
-[Your phone or email]`,
-    };
-  }
-  return {
-    subject: `Application: ${c.title}`,
-    body: `Hi ${c.company} team,
-
-My name is [Your Name], and I'm interested in the ${c.title} role near ${c.locationLabel}.
-
-[A sentence or two on why you're a good fit. Personalize this before sending.]
-
-I've attached my resume for your review. Please let me know if you need anything else from me.
-
-Thank you for your time,
-[Your Name]
-[Your phone or email]`,
-  };
-}
-
-function ContactModal({ listing, onClose, inCalifornia }: { listing: ScoredListing; onClose: () => void; inCalifornia: boolean }) {
-  const [copied, setCopied] = useState(false);
-  const closeRef = useRef<HTMLButtonElement>(null);
-  const onCloseRef = useRef(onClose);
-  useEffect(() => {
-    onCloseRef.current = onClose;
-  }, [onClose]);
-  // A dialog takes focus when it opens and closes on Escape, like any other on the web. Run once
-  // per opening, so a re-render behind it never pulls focus back to the close button.
-  useEffect(() => {
-    closeRef.current?.focus();
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onCloseRef.current();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
-  const { subject, body } = draftEmail(listing);
-  const fullText = `Subject: ${subject}\n\n${body}`;
-  const mailHref = listing.contactEmail
-    ? `mailto:${listing.contactEmail}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`
-    : null;
-
-  function copyEmail() {
-    navigator.clipboard
-      .writeText(fullText)
-      .then(() => {
-        setCopied(true);
-        setTimeout(() => setCopied(false), 2000);
-      })
-      .catch(() => {});
-  }
-
-  return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal" role="dialog" aria-modal="true" aria-labelledby="contact-title" onClick={(e) => e.stopPropagation()}>
-        <button ref={closeRef} className="modal-close" onClick={onClose} aria-label="Close">
-          ×
-        </button>
-        {/* A business to pitch has no role title, only OpenStreetMap's category for it, so the
-            business itself is the heading. */}
-        <h2 id="contact-title" style={{ marginBottom: 4 }}>
-          {listing.coldOutreach ? listing.company : listing.title}
-        </h2>
-        <p className="note" style={{ marginBottom: 16 }}>
-          {listing.coldOutreach ? listing.category : listing.company} · {listing.locationLabel}
-          {!listing.coldOutreach && listing.category ? ` · ${listing.category}` : ""}
-        </p>
-        <p className="desc">{listing.description}</p>
-        <p className="desc" style={{ color: "var(--ink-3)" }}>
-          {payLabel(listing)} · {listing.remoteGuess === "remote" ? "Remote" : listing.remoteGuess === "hybrid" ? "Hybrid" : "In person"}
-        </p>
-
-        <div className="contact-block">
-          <h3>Contact</h3>
-          {listing.coldOutreach ? (
-            <>
-              <p className="note" style={{ marginBottom: 8 }}>
-                {listing.company} has no posted opening. This is a business we think fits what you&apos;re looking
-                for, not a confirmed job. Reach out directly using whichever of these they have:
-              </p>
-              <p className="desc">
-                {listing.contactEmail && (
-                  <>
-                    Email: <a href={`mailto:${listing.contactEmail}`}>{listing.contactEmail}</a>
-                    <br />
-                  </>
-                )}
-                {listing.phone && (
-                  <>
-                    Phone: <a href={`tel:${listing.phone}`}>{listing.phone}</a>
-                    <br />
-                  </>
-                )}
-                {listing.websiteUrl && (
-                  <>
-                    Website:{" "}
-                    <a href={listing.websiteUrl.startsWith("http") ? listing.websiteUrl : `https://${listing.websiteUrl}`} target="_blank" rel="noopener noreferrer">
-                      {listing.websiteUrl}
-                    </a>
-                    <br />
-                  </>
-                )}
-                {!listing.contactEmail && !listing.phone && !listing.websiteUrl && (
-                  <>No phone, website, or email on file. Try visiting in person or searching for {listing.company} online.</>
-                )}
-              </p>
-            </>
-          ) : listing.contactEmail ? (
-            <p className="desc">
-              Found in this listing: <a href={`mailto:${listing.contactEmail}`}>{listing.contactEmail}</a>
-            </p>
-          ) : (
-            <p className="note">
-              This listing doesn&apos;t include a direct apply link or a contact email. We&apos;re not going to
-              guess one. Try searching for {listing.company}&apos;s own careers page or LinkedIn.
-            </p>
-          )}
-        </div>
-
-        {listing.coldOutreach && inCalifornia && (
-          <p className="note" style={{ marginTop: 12 }}>
-            Under 18 in California? You&apos;ll need a work permit before you start, and you get it through your school.
-          </p>
-        )}
-
-        <div className="contact-block">
-          <h3>Sample email</h3>
-          <p className="note" style={{ marginBottom: 8 }}>
-            {listing.coldOutreach
-              ? `Everything this email says about ${listing.company} came from ${listing.source || "OpenStreetMap"}: ${verifiedFacts(listing)
-                  .map((f) => f.said)
-                  .join("; ")}. Fill in the bracketed parts yourself before sending.`
-              : "A starting point. Fill in the bracketed parts before sending."}
-          </p>
-          <pre className="email-draft">{fullText}</pre>
-          <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
-            <button className="btn sm" onClick={copyEmail}>
-              {copied ? "Copied!" : "Copy text"}
-            </button>
-            {mailHref && (
-              <a className="btn ghost sm" href={mailHref}>
-                Open in email app
-              </a>
-            )}
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function ResultRow({
-  c,
-  rank,
-  lead,
-  band: bandClass,
-  lim,
-  onContact,
-}: {
-  c: ScoredListing;
-  rank: number;
-  lead: boolean;
-  band: "near" | "mid" | "far" | null;
-  lim: number;
-  onContact: (c: ScoredListing) => void;
-}) {
-  const className = `row${lead ? " lead" : ""}${bandClass ? ` band-${bandClass}` : ""}`;
-  const inner = (
-    <>
-      <div className="rank">{rank}</div>
-      <div className="avatar-sq" style={avatarStyle(c.company)} aria-hidden="true">
-        {initial(c.company)}
-      </div>
-      <div>
-        <h3>{c.coldOutreach ? c.company : c.title}</h3>
-        <div className="meta">
-          <Pill d={c.d} lim={lim} /> &nbsp;{c.coldOutreach ? c.category : c.company} · {c.locationLabel}
-          {c.coldOutreach && (
-            <>
-              {" "}
-              <span className="pill pill-mid">No listed opening</span>
-            </>
-          )}
-        </div>
-        <p className="desc">{c.description ? `${c.description.slice(0, 220)}${c.description.length > 220 ? "…" : ""}` : ""}</p>
-        <p className="desc" style={{ color: "var(--ink-3)" }}>
-          {!c.coldOutreach && (
-            <>
-              {payLabel(c)} · {c.remoteGuess === "remote" ? "Remote" : c.remoteGuess === "hybrid" ? "Hybrid" : "In person"} ·{" "}
-            </>
-          )}
-          {sourceNote(c)}
-        </p>
-        <p className="why">{why(c)}</p>
-      </div>
-      <div className="score">
-        <b>{c.s}</b>
-        <span>of 100</span>
-        <span className="applyhint">{c.url ? "Apply" : c.coldOutreach ? "Pitch" : "Contact"}</span>
-      </div>
-    </>
-  );
-
-  if (c.url) {
-    return (
-      <a className={className} href={c.url} target="_blank" rel="noopener noreferrer">
-        {inner}
-      </a>
-    );
-  }
-
-  return (
-    <div
-      className={className}
-      role="button"
-      tabIndex={0}
-      onClick={() => onContact(c)}
-      onKeyDown={(e) => {
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault();
-          onContact(c);
-        }
-      }}
-    >
-      {inner}
-    </div>
-  );
-}
-
 export default function HomeClient() {
   const { data: session, status } = useSession();
   const [view, setView] = useState<View>("landing");
@@ -402,7 +101,6 @@ export default function HomeClient() {
   const [answers, setAnswers] = useState<Answers>({});
   const [qIndex, setQIndex] = useState(0);
   const [qHint, setQHint] = useState("");
-  const [tab, setTab] = useState(0);
   const [results, setResults] = useState<ScoredListing[] | null>(null);
   const [coverage, setCoverage] = useState(true);
   const [hsRadiusMiles, setHsRadiusMiles] = useState(0);
@@ -411,15 +109,30 @@ export default function HomeClient() {
   // runSearch is declared further down the component, and the post-sign-in effect above needs
   // to start it. Held in a ref, refreshed in an effect rather than during render, because
   // writing a ref while rendering is exactly the mistake React warns about.
+  const runScoutRef = useRef<((role: string, list: ScoredListing[]) => Promise<void>) | null>(null);
   const runSearchRef = useRef<((a: Answers, u: UserProfile) => Promise<void>) | null>(null);
   const [hsCity, setHsCity] = useState("");
-  const [contactFor, setContactFor] = useState<ScoredListing | null>(null);
+  const [openFor, setOpenFor] = useState<ScoredListing | null>(null);
+  // Whether the list on screen came from a Nest Pro wide search.
+  const [wide, setWide] = useState(false);
+  const [pitches, setPitches] = useState<Record<string, Pitch>>({});
+  const [reading, setReading] = useState<Record<string, boolean>>({});
+  const [pitchError, setPitchError] = useState<Record<string, string>>({});
+  const [learned, setLearned] = useState<Learned | null>(null);
+  const [tracker, setTracker] = useState<TrackerState>(EMPTY_TRACKER);
+  const [details, setDetails] = useState<Details>(NO_DETAILS);
+  const [scout, setScout] = useState<ScoutState>(NO_SCOUT);
+  const [scouting, setScouting] = useState(false);
+  // The emails being reviewed one after another, when the student pressed "Review emails".
+  const [queue, setQueue] = useState<string[]>([]);
+  // Set on the way back from connecting Gmail, to return to the email being approved.
+  const [reopen, setReopen] = useState("");
+  const [practiceId, setPracticeId] = useState("");
+  const [now, setNow] = useState(0);
   const [locMsg, setLocMsg] = useState<{ text: string; err?: boolean } | null>(null);
-  const [authMsg, setAuthMsg] = useState<string | null>(null);
   const [geoBusy, setGeoBusy] = useState(false);
   const [computing, setComputing] = useState(false);
   const [progressMsg, setProgressMsg] = useState("");
-  const [resDialSize, setResDialSize] = useState(360);
   const [citySearch, setCitySearch] = useState("");
   const [cityResults, setCityResults] = useState<GeoResult[]>([]);
   const [cityLoading, setCityLoading] = useState(false);
@@ -442,6 +155,7 @@ export default function HomeClient() {
 
   function go(nextView: View, nextQIndex = 0) {
     setView(nextView);
+    window.scrollTo(0, 0);
     if (nextView === "q") setQIndex(nextQIndex);
     if (!skipPushRef.current) {
       window.history.pushState({ view: nextView, qIndex: nextQIndex }, "");
@@ -460,39 +174,6 @@ export default function HomeClient() {
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
   }, []);
-
-  useEffect(() => {
-    const resize = () => setResDialSize(Math.max(200, Math.min(360, window.innerWidth - 70)));
-    resize();
-    window.addEventListener("resize", resize);
-    return () => window.removeEventListener("resize", resize);
-  }, []);
-
-  // Mounts the scroll-craft engine (public/scrollcraft.js, loaded via next/script in
-  // layout.tsx) against the landing hero's data-sc-* markup: pointer tilt/spotlight on the
-  // mockup card, a magnetic pull on the CTA, and a fire-once reveal on the role chips and
-  // mockup. Re-runs each time the landing view remounts, since its data-sc-* elements are
-  // fresh DOM nodes the engine hasn't seen; the one accepted tradeoff is that scroll-craft
-  // has no unmount, so repeated visits to landing in one session add a harmless extra
-  // scroll/resize listener each time rather than replacing the old one.
-  useEffect(() => {
-    if (view !== "landing") return;
-    let cancelled = false;
-    let tries = 0;
-    const tryMount = () => {
-      if (cancelled) return;
-      const sc = (window as unknown as { ScrollCraft?: { mount: (root: Document) => void } }).ScrollCraft;
-      if (sc) {
-        sc.mount(document);
-        return;
-      }
-      if (tries++ < 40) setTimeout(tryMount, 100);
-    };
-    tryMount();
-    return () => {
-      cancelled = true;
-    };
-  }, [view]);
 
   const sessionEmail = session?.user?.email ?? null;
   const sessionName = session?.user?.name ?? null;
@@ -532,8 +213,9 @@ export default function HomeClient() {
       // signIn() tags the return trip so a real sign-in can be told apart from someone simply
       // reloading the home page, who should be left where they are.
       const justSignedIn = new URLSearchParams(window.location.search).get("signedin") === "1";
+      const gmailFor = new URLSearchParams(window.location.search).get("gmail");
       const clearMarker = () => {
-        if (justSignedIn) window.history.replaceState(null, "", window.location.pathname);
+        if (justSignedIn || gmailFor) window.history.replaceState(null, "", window.location.pathname);
       };
       // Set the account up from the session straight away, and move off the sign-in screen
       // before anything touches the network. Everything below used to sit inside the fetch
@@ -542,24 +224,41 @@ export default function HomeClient() {
       // to sign in again, then landed on question one partway through the second attempt as
       // the first request finally came back.
       syncUser();
-      if (justSignedIn || viewRef.current === "auth") go("q", 0);
+      if (gmailFor) setReopen(gmailFor);
+      else if (justSignedIn || viewRef.current === "auth") go("q", 0);
       clearMarker();
 
       fetch("/api/user-data")
         .then((r) => r.json())
-        .then((data: { answers?: Answers | null; results?: ScoredListing[] | null }) => {
+        .then((data: { answers?: Answers | null; results?: ScoredListing[] | null; tracker?: TrackerState | null }) => {
           syncUser(data.answers?.loc);
+          // Pitches written before signing in on this browser are kept, and the newer copy of
+          // each business wins.
+          if (data.tracker?.items) {
+            const remote = data.tracker;
+            setTracker((local) => {
+              const items = { ...remote.items };
+              for (const [id, t] of Object.entries(local.items)) if (!items[id] || items[id].updatedAt < t.updatedAt) items[id] = t;
+              return { items, pro: local.pro || remote.pro };
+            });
+          }
+          // Work done as a guest is not lost by signing in: with nothing saved on the account yet,
+          // this browser's answers and list carry over.
+          if (!data.answers) {
+            data.answers = load<Answers>("answers");
+            data.results = load<ScoredListing[]>("results");
+            syncUser(data.answers?.loc);
+          }
           if (data.answers) setAnswers(data.answers);
           // Restore straight to the shortlist instead of making a returning user click
           // through all nine questions again just to see the answers they already gave.
           if (data.results && data.results.length) {
             setResults(data.results);
             setCoverage(true);
-            if (data.answers?.stage === "hs" && data.answers.loc) {
+            if (data.results[0].coldOutreach && data.answers?.loc) {
               setHsRadiusMiles(radiusMilesForAnswers(data.answers.max));
               setHsCity(data.answers.loc.label);
             }
-            setTab(0);
             // The only navigation left here: a returning account goes to the shortlist it
             // already has rather than answering all nine questions again.
             go("res");
@@ -597,11 +296,10 @@ export default function HomeClient() {
         if (r && r.length && a?.loc) {
           setResults(r);
           setCoverage(true);
-          if (a.stage === "hs") {
+          if (r[0].coldOutreach) {
             setHsRadiusMiles(radiusMilesForAnswers(a.max));
             setHsCity(a.loc.label);
           }
-          setTab(0);
           go("res");
         }
       });
@@ -619,6 +317,9 @@ export default function HomeClient() {
     try {
       const r = await fetch("/api/user-data", { method: "DELETE" });
       if (!r.ok) throw new Error(String(r.status));
+      await forgetReplies();
+      setTracker(EMPTY_TRACKER);
+      save("tracker", null);
       setDelState("done");
     } catch {
       setDelState("err");
@@ -627,24 +328,180 @@ export default function HomeClient() {
 
   async function handleSignOut() {
     if (status === "authenticated") await signOut({ redirect: false });
+    // For a guest this button is "Clear my data", which includes the replies they reported.
+    else await forgetReplies().catch(() => {});
     setUser(null);
     setAnswers({});
     setResults(null);
-    save("profile", null);
-    save("answers", null);
+    setPitches({});
+    setTracker(EMPTY_TRACKER);
+    setDetails(NO_DETAILS);
+    setScout(NO_SCOUT);
+    for (const k of ["profile", "answers", "results", "pitches", "scout", "tracker", "details"]) save(k, null);
+    authHandledRef.current = null;
     go("landing");
   }
 
   // Guests are asked for nothing. The name and email this used to collect were never used for
   // anything but the initial in the corner, and most of the people using this are minors.
   function createProfile() {
-    setAuthMsg(null);
     setUser(GUEST);
     save("profile", GUEST);
     go("q", 0);
   }
 
+  // ---------- pitches, tracker and learning ----------
+
+  // Load what this browser remembers, then keep it saved as it changes.
+  const restoredRef = useRef(false);
+  useEffect(() => {
+    void Promise.resolve().then(() => {
+      setNow(Date.now());
+      const t = load<TrackerState>("tracker");
+      if (t?.items) setTracker((cur) => ({ items: { ...t.items, ...cur.items }, pro: t.pro || cur.pro }));
+      setDetails({ ...NO_DETAILS, ...(load<Details>("details") ?? {}) });
+      setPitches((cur) => ({ ...(load<Record<string, Pitch>>("pitches") ?? {}), ...cur }));
+      setScout((cur) => (cur.ids.length ? cur : (load<ScoutState>("scout") ?? NO_SCOUT)));
+      restoredRef.current = true;
+    });
+  }, []);
+  useEffect(() => {
+    if (!restoredRef.current) return;
+    save("tracker", tracker);
+    if (status !== "authenticated" || (!Object.keys(tracker.items).length && !tracker.pro)) return;
+    const t = setTimeout(() => {
+      fetch("/api/user-data", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tracker }) }).catch(() => {});
+    }, 1200);
+    return () => clearTimeout(t);
+  }, [tracker, status]);
+  useEffect(() => {
+    if (restoredRef.current) save("pitches", pitches);
+  }, [pitches]);
+
+  const interests = roleLabels(answers);
+
+  const autoReadRef = useRef<Set<string>>(new Set());
+  // Resolves to false only when the scout asked for a readable website and there was none.
+  async function readBusiness(c: ScoredListing, role?: string, needSite = false): Promise<boolean> {
+    if (autoReadRef.current.has(c.id)) return true;
+    autoReadRef.current.add(c.id);
+    setReading((r) => ({ ...r, [c.id]: true }));
+    setPitchError((e) => ({ ...e, [c.id]: "" }));
+    try {
+      const pitch = await fetchPitch(c, role ? [role] : scout.role ? [scout.role] : interests, answers.stage !== "hs", needSite);
+      if (!pitch) {
+        autoReadRef.current.delete(c.id);
+        return false;
+      }
+      setPitches((p) => ({ ...p, [c.id]: pitch }));
+    } catch (e) {
+      autoReadRef.current.delete(c.id);
+      setPitchError((x) => ({ ...x, [c.id]: aiErrorText(e) }));
+    } finally {
+      setReading((r) => ({ ...r, [c.id]: false }));
+    }
+    return true;
+  }
+
+  function refreshLearned(list: ScoredListing[]) {
+    fetchLearned(list.filter((c) => c.coldOutreach).map((c) => c.id))
+      .then(setLearned)
+      .catch(() => {});
+  }
+  useEffect(() => {
+    if (results?.some((c) => c.coldOutreach)) refreshLearned(results);
+  }, [results]);
+
+  function updateItem(id: string, patch: Partial<TrackItem>) {
+    setTracker((t) => (t.items[id] ? { ...t, items: { ...t.items, [id]: { ...t.items[id], ...patch, updatedAt: Date.now() } } } : t));
+  }
+  function saveItem(c: ScoredListing, patch: Partial<TrackItem> & { subject: string; body: string }) {
+    const p = pitches[c.id];
+    setTracker((t) => {
+      const cur = t.items[c.id];
+      const item: TrackItem = { ...(cur ?? { status: "draft" as const, project: p?.project, offer: p?.offer, listing: c }), ...patch, updatedAt: Date.now() };
+      return { ...t, items: { ...t.items, [c.id]: item } };
+    });
+  }
+  function reply(id: string, r: ReplyResult | null) {
+    const c = tracker.items[id]?.listing;
+    updateItem(id, { status: r ?? "sent" });
+    if (c?.coldOutreach) {
+      reportReply(c, r)
+        .then(() => results && refreshLearned(results))
+        .catch(() => {});
+    }
+  }
+  // Reads the next few businesses for one kind of work, two at a time so results appear steadily.
+  async function runScout(role: string, list: ScoredListing[] = ranked, fresh = false) {
+    if (scouting) return;
+    const same = !fresh && role.toLowerCase() === scout.role.toLowerCase();
+    const seen = new Set(same ? scout.ids : []);
+    const pool = scoutable(list).filter((c) => !seen.has(c.id));
+    const next = pool.slice(0, SCOUT_BATCH);
+    // Some websites refuse to be read. Those are swapped for the next place on the list, because
+    // an email that can't mention anything real about a business isn't worth sending.
+    const spare = pool.slice(SCOUT_BATCH, SCOUT_BATCH * 3);
+    if (!next.length) return;
+    let ids = [...seen, ...next.map((c) => c.id)];
+    const keep = () => {
+      setScout({ role, ids });
+      save("scout", { role, ids });
+    };
+    setScouting(true);
+    keep();
+    // A different kind of work needs a different pitch, unless the student already edited one.
+    if (!same) {
+      setPitches((p) => Object.fromEntries(Object.entries(p).filter(([id]) => !pool.some((c) => c.id === id))));
+      for (const c of pool) autoReadRef.current.delete(c.id);
+    }
+    const waiting = [...next];
+    const worker = async () => {
+      for (let c = waiting.shift(); c; c = waiting.shift()) {
+        const id = c.id;
+        if (await readBusiness(c, role, true)) continue;
+        const swap = spare.shift();
+        ids = ids.flatMap((x) => (x === id ? (swap ? [swap.id] : []) : [x]));
+        if (swap) waiting.push(swap);
+        keep();
+      }
+    };
+    await Promise.all([worker(), worker()]);
+    setScouting(false);
+  }
+  // Worth reading: has a website, is not a chain, and has not been emailed already.
+  function scoutable(list: ScoredListing[]) {
+    return list.filter((c) => c.coldOutreach && c.websiteUrl && !c.chain && (!tracker.items[c.id] || tracker.items[c.id].status === "draft"));
+  }
+  function nextInQueue(after: string) {
+    const rest = queue.slice(queue.indexOf(after) + 1);
+    const c = ranked.find((x) => x.id === rest[0]);
+    if (c) openListing(c);
+    else setQueue([]);
+    return Boolean(c);
+  }
+  function connectGmail(id: string) {
+    void signIn("google", { callbackUrl: `/?gmail=${encodeURIComponent(id)}` }, { scope: `openid email profile ${GMAIL_SCOPE}`, include_granted_scopes: "true", prompt: "consent" });
+  }
+
+  function openListing(c: ScoredListing) {
+    setOpenFor(c);
+    if (c.coldOutreach && !pitches[c.id]) void readBusiness(c);
+  }
+
+  // Whether the list on screen is businesses to pitch, as opposed to posted listings. Always the
+  // case for high schoolers; anyone else can switch to it.
+  const isCold = results?.length ? Boolean(results[0].coldOutreach) : answers.stage === "hs";
   const currentQ = QUESTIONS[qIndex];
+
+  useEffect(() => {
+    const t = reopen ? tracker.items[reopen] : undefined;
+    if (!t) return;
+    void Promise.resolve().then(() => {
+      setReopen("");
+      setOpenFor(t.listing);
+    });
+  }, [reopen, tracker]);
 
   function setAnswer<K extends keyof Answers>(key: K, value: Answers[K]) {
     setAnswers((prev) => ({ ...prev, [key]: value }));
@@ -718,27 +575,24 @@ export default function HomeClient() {
   // complaint.
   useEffect(() => {
     runSearchRef.current = runSearch;
+    runScoutRef.current = (role, list) => runScout(role, list, true);
   });
 
-  async function runSearch(a: Answers, finalUser: UserProfile) {
+  async function runSearch(a: Answers, finalUser: UserProfile, pro = false, cold = a.stage === "hs") {
     const loc = a.loc!;
     setUser(finalUser);
     setComputing(true);
+    setPitches({});
+    setPitchError({});
+    setScout(NO_SCOUT);
+    save("scout", null);
+    save("pitches", null);
+    autoReadRef.current = new Set();
 
     const stages =
-      a.stage === "hs"
-        ? [
-            "Finding real local businesses near you…",
-            "Checking real distances…",
-            "Matching against what you want to do…",
-            "Drafting cold-pitch angles…",
-          ]
-        : [
-            "Searching real internship listings near you…",
-            "Checking real distances…",
-            "Matching against what you want to do…",
-            "Ranking your shortlist…",
-          ];
+      cold
+        ? [pro ? "Looking through up to 2,000 businesses" : "Finding real businesses near you", "Checking real distances", "Matching them to what you like", "Ranking your list"]
+        : ["Searching live internship listings", "Checking real distances", "Matching them to what you like", "Ranking your list"];
     let stage = 0;
     setProgressMsg(stages[0]);
     const stageTimer = setInterval(() => {
@@ -751,10 +605,10 @@ export default function HomeClient() {
       // limit, and the server only scores the records (see lib/overpass.ts for why). If it
       // fails, the server still tries on its own.
       let osm: OverpassElement[] | undefined;
-      if (a.stage === "hs") {
+      if (cold) {
         try {
           const roles = (a.role || []).filter((r): r is RoleKey => r !== "other");
-          osm = await searchOsmFromBrowser(loc.lat, loc.lng, radiusMilesForAnswers(a.max), roles);
+          osm = await searchOsmFromBrowser(loc.lat, loc.lng, radiusMilesForAnswers(a.max), roles, pro ? SCAN_PRO : SCAN_FREE).then(slimElements);
         } catch {
           osm = undefined;
         }
@@ -762,10 +616,11 @@ export default function HomeClient() {
       const res = await fetch("/api/search-live", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ answers: a, loc, osm }),
+        body: JSON.stringify({ answers: a, loc, osm, pro, cold }),
       });
       const data = await res.json();
       const computed: ScoredListing[] = data.results || [];
+      setWide(pro);
       setResults(computed);
       setCoverage(data.coverage !== false);
       // An empty list because the search could not run is a different thing from an empty
@@ -774,13 +629,13 @@ export default function HomeClient() {
       setSearchFailed(Boolean(data.error) && computed.length === 0);
       setHsRadiusMiles(data.hsRadiusMiles || 0);
       setHsCity(data.hsCity || "");
-      setTab(0);
       go("res");
+      if (cold && computed.length) void runScoutRef.current?.(roleLabel(a), computed);
       if (status === "authenticated") {
         fetch("/api/user-data", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ answers: forStorage(a), results: computed }),
+          body: JSON.stringify({ answers: forStorage(a), results: computed.slice(0, 200) }),
         }).catch(() => {});
       } else {
         save("profile", finalUser);
@@ -788,7 +643,7 @@ export default function HomeClient() {
         save("results", computed);
       }
     } catch {
-      setQHint("Search failed. Check your connection and try again.");
+      setQHint("The search failed. Check your connection and try again.");
     } finally {
       clearInterval(stageTimer);
       setComputing(false);
@@ -808,8 +663,12 @@ export default function HomeClient() {
       return;
     }
 
+    await searchAgain(false, answers.stage === "hs");
+  }
+
+  function searchAgain(pro: boolean, cold = isCold) {
     const loc = answers.loc!;
-    await runSearch(answers, { ...user!, lat: loc.lat, lng: loc.lng });
+    return runSearch(answers, { ...(user ?? GUEST), lat: loc.lat, lng: loc.lng }, pro, cold);
   }
 
   function goBack() {
@@ -825,616 +684,399 @@ export default function HomeClient() {
   // of the raw answer, or a "within 30 miles" stat card would be shown when every result is
   // actually within 10.
   const effectiveLim =
-    answers.stage === "hs" ? hsRadiusMiles || radiusMilesForAnswers(answers.max) : parseFloat(answers.max || "30");
+    isCold ? hsRadiusMiles || radiusMilesForAnswers(answers.max) : parseFloat(answers.max || "30");
+  const isHs = isCold;
+  const place = hsCity || answers.loc?.label || "you";
+  const ranked = useMemo(() => rankWithLearning(results ?? [], learned, pitches), [results, learned, pitches]);
+  const reports = Object.values(learned?.tags ?? {}).reduce((n, t) => n + t.total, 0);
+  const items = Object.values(tracker.items);
+  const due = items.filter((t) => followUpDue(t, now)).length;
 
-  const resDial: DialPoint[] = useMemo(() => {
-    if (!results || !user?.lat) return [];
-    const lim = effectiveLim;
-    const withB: DialPoint[] = results.map((c) => ({
+  const dial: DialPoint[] = useMemo(() => {
+    if (user?.lat === undefined || user.lng === undefined) return [];
+    return ranked.slice(0, 200).map((c, i) => ({
       label: c.coldOutreach ? c.company : c.title,
       d: c.d,
       b: c.lat === null || c.lng === null ? 0 : bearing(user.lat!, user.lng!, c.lat, c.lng),
-      lim,
+      lim: effectiveLim,
+      top: i < 20,
     }));
-    withB.slice(0, 25).forEach((c) => (c.top = true));
-    return withB;
-  }, [results, user, effectiveLim]);
+  }, [ranked, user, effectiveLim]);
 
-  const sortedList = useMemo(() => {
-    if (!results) return [];
-    const list = [...results];
-    if (tab === 1) list.sort((a, b) => (a.d === null ? 1e9 : a.d) - (b.d === null ? 1e9 : b.d));
-    if (tab === 2) list.sort((a, b) => new Date(b.created ?? 0).getTime() - new Date(a.created ?? 0).getTime());
-    return list.slice(0, 30);
-  }, [results, tab]);
+  function reviewEmails() {
+    const rank = { good: 0, possible: 1, long: 2 };
+    const list = ranked
+      .filter((c) => scout.ids.includes(c.id) && pitches[c.id] && pitches[c.id].fit !== "long" && (tracker.items[c.id]?.status ?? "draft") === "draft")
+      .sort((x, y) => rank[pitches[x.id].fit] - rank[pitches[y.id].fit]);
+    setQueue(list.map((c) => c.id));
+    if (list[0]) openListing(list[0]);
+  }
+
+  const hasList = Boolean(results && user?.lat !== undefined);
+  const inApp = hasList || items.length > 0;
+  const start = () => go(hasList ? "res" : user ? "q" : "auth");
+  const tabs: [View, string][] = [
+    ["res", "Matches"],
+    ["track", due ? `Tracker (${due} due)` : "Tracker"],
+    ["practice", "Practice"],
+    ["pro", "Nest Pro"],
+  ];
 
   return (
     <>
       <header className="bar">
         <div className="wrap">
-          <button
-            className="brand"
-            onClick={(e) => {
-              go("landing");
-              e.currentTarget.blur();
-            }}
-            aria-label="Internship Nest home"
-          >
-            {/* A location pin, not an abstract mark. The whole product is "find internships
-                near you," so the logo doubles as a tiny map pin with a glowing waypoint. */}
-            <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
-              <path
-                d="M12 2C7.86 2 4.5 5.36 4.5 9.5c0 5.25 6.18 11.28 6.98 12.02a.78.78 0 0 0 1.04 0C13.32 20.78 19.5 14.75 19.5 9.5 19.5 5.36 16.14 2 12 2z"
-                fill="var(--accent)"
-              />
-              <circle cx="12" cy="9.5" r="3.3" fill="var(--paper)" />
-              <circle cx="12" cy="9.5" r="1.4" fill="var(--lime)" />
-            </svg>
-            Internship Nest
+          <button className="brand" onClick={() => go("landing")} aria-label="Internship Nest home">
+            <Pin /> Internship Nest
           </button>
-          {user && (
-            <div className="who">
-              <span className="avatar" style={avatarStyle(user.name)} aria-hidden="true">
-                {initial(user.name)}
-              </span>
-              <span className="who-name">{user.name}</span>
-              <button className="linkbtn" onClick={handleSignOut}>
-                Sign out
+          <nav aria-label="Main" className={inApp ? "tabs" : "tabs few"}>
+            {(inApp ? tabs : tabs.slice(3)).map(([v, label]) => (
+              <button key={v} aria-current={view === v ? "page" : undefined} onClick={() => (v === "res" && !hasList ? start() : go(v))}>
+                {label}
               </button>
-            </div>
+            ))}
+          </nav>
+          {user ? (
+            <button className="link who" onClick={handleSignOut}>
+              {status === "authenticated" ? "Sign out" : "Clear my data"}
+            </button>
+          ) : (
+            <button className="link who" onClick={() => go("auth")}>
+              Sign in
+            </button>
           )}
         </div>
       </header>
 
-      {view === "landing" && (
-        <main className="wrap">
-          <section className="hero">
-            <div className="hero-grid">
-              <div className="hero-text">
-                <p className="hero-eyebrow">For students looking for their first internship</p>
-                <h1>
-                  Internships you can actually <span className="accent-text">get to.</span>
-                </h1>
-                <p className="hero-sub">
-                  Nine quick questions, then we search live listings across 18 countries and rank them by how you
-                  would actually get there. High schoolers get real nearby businesses worth pitching instead.
-                </p>
-                <div className="hero-cta">
-                  <button className="btn" onClick={() => go(user ? "q" : "auth")}>
-                    Get started
-                  </button>
-                  <span className="hero-note">Free, takes two minutes, no account needed.</span>
-                </div>
-                <div className="role-strip" data-sc-in data-sc-stagger="60">
-                  {["Marketing", "Engineering", "Design", "Data", "Trades", "Healthcare", "Hospitality", "Retail"].map((r) => (
-                    <span key={r} className="role-chip">
-                      {r}
-                    </span>
-                  ))}
-                </div>
-              </div>
-
-              <div className="hero-mockup-wrap" data-sc-in>
-                <div className="mockup-card" aria-hidden="true">
-                  <div className="mockup-titlebar">
-                    <span className="mockup-step">Question 2 of 9</span>
-                  </div>
-                  <div className="mockup-body">
-                    <p className="mockup-q">How far are you willing to travel?</p>
-                    <p className="mockup-qsub">Each way, on a normal day.</p>
-                    {[
-                      ["Under 5 miles", "Walking or a short bike ride", false],
-                      ["Up to 15 miles", "A 20 to 30 minute drive", true],
-                      ["Up to 30 miles", "A real commute, but doable", false],
-                      ["50 miles or more", "I'll travel if the role is right", false],
-                    ].map(([label, sub, on]) => (
-                      <div className={`mockup-opt${on ? " on" : ""}`} key={label as string}>
-                        <span className="mockup-tick" />
-                        <span>
-                          <b>{label}</b>
-                          <span>{sub}</span>
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            </div>
-          </section>
-
-          <section className="steps">
-            <div className="steps-head">
-              <h2>How it works</h2>
-              <p>No login required to try it, and no recruiter spam afterwards.</p>
-            </div>
-            <ol className="step-list">
-              <li className="step-row">
-                <span className="step-figure">1</span>
-                <div className="step-body">
-                  <h3>Answer nine quick questions</h3>
-                  <p>
-                    Where you are, how far you will go, how you get there, and what you want to do. It takes about two
-                    minutes.
-                  </p>
-                </div>
-              </li>
-              <li className="step-row">
-                <span className="step-figure">2</span>
-                <div className="step-body">
-                  <h3>We search live listings</h3>
-                  <p>
-                    Real internship listings, ranked by distance and fit. High schoolers get real nearby businesses
-                    worth pitching, because formal postings open to them barely exist.
-                  </p>
-                </div>
-              </li>
-              <li className="step-row">
-                <span className="step-figure">3</span>
-                <div className="step-body">
-                  <h3>Get a ranked shortlist</h3>
-                  <p>
-                    Apply directly, or open a drafted outreach email you can personalise for a business with no posted
-                    opening.
-                  </p>
-                </div>
-              </li>
-            </ol>
-          </section>
-
-          <section className="facts">
-            <div className="fact">
-              <b>18</b>
-              <span>countries with live listing coverage</span>
-            </div>
-            <div className="fact">
-              <b>2</b>
-              <span>minutes from the first question to a shortlist</span>
-            </div>
-            <div className="fact">
-              <b>9</b>
-              <span>questions, and that is the whole form</span>
-            </div>
-          </section>
-        </main>
-      )}
-
-      {view === "landing" && (
-        <footer className="site-footer">
-          <div className="wrap site-footer-row">
-            <button
-            className="brand"
-            onClick={(e) => {
-              go("landing");
-              e.currentTarget.blur();
-            }}
-            aria-label="Internship Nest home"
-          >
-              <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
-                <path
-                  d="M12 2C7.86 2 4.5 5.36 4.5 9.5c0 5.25 6.18 11.28 6.98 12.02a.78.78 0 0 0 1.04 0C13.32 20.78 19.5 14.75 19.5 9.5 19.5 5.36 16.14 2 12 2z"
-                  fill="var(--ink-3)"
-                />
-                <circle cx="12" cy="9.5" r="3.3" fill="var(--paper)" />
-                <circle cx="12" cy="9.5" r="1.4" fill="var(--ink-3)" />
-              </svg>
-              Internship Nest
-            </button>
-            <span>Not affiliated with any employer or business shown in results. Listings and businesses are pulled live, not vetted by us.</span>
-            <span className="site-footer-links">
-              <Link href="/privacy">Privacy</Link>
-              <Link href="/terms">Terms</Link>
-              <em>© {new Date().getFullYear()} Internship Nest</em>
-            </span>
-          </div>
-        </footer>
-      )}
+      {view === "landing" && <Landing onStart={start} onPro={() => go("pro")} />}
 
       {view === "auth" && (
-        <main className="wrap">
-          <div className="auth">
-            <div className="auth-split">
-              <div className="panel">
-                <h2 style={{ marginBottom: 6 }}>Create your profile</h2>
-                <p className="note" style={{ marginBottom: 20 }}>
-                  So your answers and shortlist are here when you come back.
-                </p>
+        <main className="wrap app auth">
+          <h1>Keep your list, or just look around</h1>
+          <div className="auth-two">
+            <section>
+              <h2>With Google</h2>
+              <p>Your answers, matches and tracker are there on any device.</p>
+              <button className="gbtn" onClick={() => signIn("google", { callbackUrl: "/?signedin=1" })}>
+                <svg width="17" height="17" viewBox="0 0 48 48" aria-hidden="true">
+                  <path fill="#4285F4" d="M45 24c0-1.6-.1-2.7-.4-4H24v8h12c-.2 2-1.5 5-4.4 7l6.7 5.2C42.2 36.3 45 30.7 45 24z" />
+                  <path fill="#34A853" d="M24 46c5.9 0 10.9-2 14.5-5.3l-6.9-5.4C29.7 36.6 27.1 37.4 24 37.4c-5.7 0-10.6-3.8-12.3-9.1l-7.1 5.5C8.1 41.3 15.4 46 24 46z" />
+                  <path fill="#FBBC05" d="M11.7 28.3c-.5-1.4-.7-2.8-.7-4.3s.3-2.9.7-4.3l-7.1-5.5C3 17.1 2 20.4 2 24s1 6.9 2.6 9.8l7.1-5.5z" />
+                  <path fill="#EA4335" d="M24 10.6c3.2 0 6.1 1.1 8.4 3.3l6.3-6.3C34.9 4 29.9 2 24 2 15.4 2 8.1 6.7 4.6 14.2l7.1 5.5C13.4 14.4 18.3 10.6 24 10.6z" />
+                </svg>
+                Continue with Google
+              </button>
+            </section>
+            <section>
+              <h2>Without an account</h2>
+              <p>No name or email. Everything stays in this browser.</p>
+              <button className="btn" onClick={createProfile}>
+                Continue without an account
+              </button>
+            </section>
+          </div>
+          <p className="small">
+            By continuing you agree to our <Link href="/terms">Terms</Link> and <Link href="/privacy">Privacy Policy</Link>. You need to be at
+            least 13. If you&apos;re under 18, check with a parent or guardian before signing in, sharing your location, or emailing a business.
+          </p>
+        </main>
+      )}
 
-                <button className="gbtn" onClick={() => signIn("google", { callbackUrl: "/?signedin=1" })}>
-                  <svg width="17" height="17" viewBox="0 0 48 48" aria-hidden="true">
-                    <path fill="#4285F4" d="M45 24c0-1.6-.1-2.7-.4-4H24v8h12c-.2 2-1.5 5-4.4 7l6.7 5.2C42.2 36.3 45 30.7 45 24z" />
-                    <path fill="#34A853" d="M24 46c5.9 0 10.9-2 14.5-5.3l-6.9-5.4C29.7 36.6 27.1 37.4 24 37.4c-5.7 0-10.6-3.8-12.3-9.1l-7.1 5.5C8.1 41.3 15.4 46 24 46z" />
-                    <path fill="#FBBC05" d="M11.7 28.3c-.5-1.4-.7-2.8-.7-4.3s.3-2.9.7-4.3l-7.1-5.5C3 17.1 2 20.4 2 24s1 6.9 2.6 9.8l7.1-5.5z" />
-                    <path fill="#EA4335" d="M24 10.6c3.2 0 6.1 1.1 8.4 3.3l6.3-6.3C34.9 4 29.9 2 24 2 15.4 2 8.1 6.7 4.6 14.2l7.1 5.5C13.4 14.4 18.3 10.6 24 10.6z" />
-                  </svg>
-                  Continue with Google
-                </button>
-                <p className="note" style={{ marginTop: 10 }}>
-                  Saves your answers and shortlist to your account, so they&apos;re here next time you sign in.
-                </p>
-
-                <div className="divider">or</div>
-
-                {authMsg && <div className="locstate err">{authMsg}</div>}
-                <button className="btn" style={{ width: "100%" }} onClick={createProfile}>
-                  Continue without an account
-                </button>
-                <p className="note" style={{ marginTop: 14 }}>
-                  No name or email needed. Your answers are saved in this browser only, not tied to an account, and
-                  won&apos;t follow you to another device.
-                </p>
-                <p className="note consent-note">
-                  By continuing, either way, you agree to our <Link href="/terms">Terms</Link> and{" "}
-                  <Link href="/privacy">Privacy Policy</Link>. You need to be at least 13 to use Internship Nest, and
-                  if you&apos;re under 18, check with a parent or guardian before signing in, sharing your location,
-                  or emailing a business.
-                </p>
-              </div>
-
-              <div className="auth-side">
-                <h3>What you get</h3>
-                <ul className="check-list">
-                  <li>
-                    <svg className="checkdot" width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                      <path d="M3 8.6l3.1 3L13 4.8" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
-                    </svg>
-                    Real, live listings searched the moment you finish, not a stale database.
-                  </li>
-                  <li>
-                    <svg className="checkdot" width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                      <path d="M3 8.6l3.1 3L13 4.8" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
-                    </svg>
-                    Everything ranked by how you&apos;d actually get there: drive, ride, transit, or remote.
-                  </li>
-                  <li>
-                    <svg className="checkdot" width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                      <path d="M3 8.6l3.1 3L13 4.8" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
-                    </svg>
-                    High schoolers get real nearby businesses to cold-pitch, with an email drafted from what we found, not fake
-                    listings that require a college degree.
-                  </li>
-                  <li>
-                    <svg className="checkdot" width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                      <path d="M3 8.6l3.1 3L13 4.8" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
-                    </svg>
-                    One click to apply, or a drafted email when there&apos;s no application link.
-                  </li>
-                </ul>
-              </div>
-            </div>
+      {computing && (
+        <main className="wrap app searching" aria-live="polite">
+          <Pin size={44} />
+          <h1>{progressMsg}</h1>
+          <p>{isHs ? "This can take up to a minute. The free map service is slow, but the businesses are real." : "This usually takes under 30 seconds."}</p>
+          <div className="scan">
+            <i />
           </div>
         </main>
       )}
 
-      {view === "q" && (
-        <main className="wrap">
-          <div className="q">
-            <div className="prog">
-              {QUESTIONS.map((_, i) => (
-                <i key={i} className={i <= qIndex ? "on" : ""} />
-              ))}
+      {view === "q" && !computing && (
+        <main className="wrap app q">
+          <div className="prog" role="progressbar" aria-valuemin={1} aria-valuemax={QUESTIONS.length} aria-valuenow={qIndex + 1} aria-label="Question">
+            <i style={{ width: `${((qIndex + 1) / QUESTIONS.length) * 100}%` }} />
+          </div>
+          <div className="q-grid">
+            <div>
+              <h1>{currentQ.t}</h1>
+              {currentQ.s && <p>{currentQ.s}</p>}
+              <p className="small">
+                {qIndex + 1} of {QUESTIONS.length}
+              </p>
             </div>
-            <div className="qnum">
-              Question {qIndex + 1} of {QUESTIONS.length}
-            </div>
-            <div className="qtitle">{currentQ.t}</div>
-            {currentQ.s && <div className="qsub">{currentQ.s}</div>}
-
-            {currentQ.type === "loc" ? (
-              <div>
-                <div className="geo">
+            <div>
+              {currentQ.type === "loc" ? (
+                <div className="loc">
                   <button className="btn ghost" onClick={useGeolocation}>
-                    {geoBusy ? "Waiting for permission…" : "Use my current location"}
+                    {geoBusy ? "Waiting for permission" : "Use my current location"}
                   </button>
-                </div>
-                <div>
+                  <label htmlFor="citysearch">Or search for a city</label>
+                  <div className="citysearch">
+                    <input id="citysearch" type="text" placeholder="Austin, TX" autoComplete="off" value={citySearch} onChange={(e) => onCityInput(e.target.value)} />
+                    {cityLoading && <p className="small">Searching</p>}
+                    {cityResults.length > 0 && (
+                      <ul>
+                        {cityResults.map((g, idx) => (
+                          <li key={idx}>
+                            <button type="button" onClick={() => pickPlace(g)}>
+                              {g.fullLabel}
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
                   {(locMsg || answers.loc) && (
-                    <div className={`locstate${locMsg?.err ? " err" : ""}`}>
-                      {locMsg
-                        ? locMsg.text
-                        : `Using ${answers.loc!.label}. ${answers.loc!.exact ? "From your device." : "City centre."}`}
-                    </div>
+                    <p className={locMsg?.err ? "red" : "green"} role="status">
+                      {locMsg ? locMsg.text : `Using ${answers.loc!.label}.`}
+                    </p>
                   )}
                 </div>
-                <label htmlFor="citysearch">Or search any city, anywhere</label>
-                <div className="citysearch">
-                  <input
-                    id="citysearch"
-                    type="text"
-                    placeholder="Search for a city, e.g. Austin, TX"
-                    autoComplete="off"
-                    value={citySearch}
-                    onChange={(e) => onCityInput(e.target.value)}
-                  />
-                  {cityLoading && <div className="cityhint">Searching…</div>}
-                  {cityResults.length > 0 && (
-                    <ul className="cityresults">
-                      {cityResults.map((g, idx) => (
-                        <li key={idx}>
-                          <button type="button" onClick={() => pickPlace(g)}>
-                            {g.fullLabel}
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
+              ) : (
+                <div className={`opts${currentQ.o!.length > 5 ? " two" : ""}`}>
+                  {currentQ.o!.map((o) => {
+                    const sel = answers[currentQ.k];
+                    const many = currentQ.type === "many";
+                    const on = many ? ((sel as string[] | undefined) || []).includes(o[0]) : sel === o[0];
+                    return (
+                      <button
+                        key={o[0]}
+                        className={many ? "opt many" : "opt"}
+                        aria-pressed={on}
+                        onClick={() => {
+                          setQHint("");
+                          if (many) toggleMany(currentQ.k, o[0], currentQ.max);
+                          else setAnswer(currentQ.k, o[0] as never);
+                        }}
+                      >
+                        <i aria-hidden="true" />
+                        <span>
+                          {o[1]}
+                          {o[2] && <small>{o[2]}</small>}
+                        </span>
+                      </button>
+                    );
+                  })}
                 </div>
-              </div>
-            ) : (
-              <div className="opts">
-                {currentQ.o!.map((o) => {
-                  const sel = answers[currentQ.k];
-                  const on = currentQ.type === "many" ? ((sel as string[] | undefined) || []).includes(o[0]) : sel === o[0];
-                  return (
-                    <button
-                      key={o[0]}
-                      className={`opt${on ? " sel" : ""}`}
-                      onClick={() => {
-                        if (currentQ.type === "many") toggleMany(currentQ.k, o[0], currentQ.max);
-                        else setAnswer(currentQ.k, o[0] as never);
-                      }}
-                    >
-                      <span className="tick" />
-                      <span>
-                        {o[1]}
-                        {o[2] && <small>{o[2]}</small>}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
+              )}
 
-            {currentQ.k === "role" && ((answers.role as string[] | undefined) || []).includes("other") && (
-              <div className="field" style={{ marginTop: -14, marginBottom: 26 }}>
-                <label htmlFor="roleOther">What is it?</label>
-                <input
-                  id="roleOther"
-                  type="text"
-                  placeholder="e.g. photography, veterinary work, journalism"
-                  autoComplete="off"
-                  value={answers.roleOther || ""}
-                  onChange={(e) => setAnswer("roleOther", e.target.value)}
-                />
-              </div>
-            )}
+              {currentQ.k === "role" && ((answers.role as string[] | undefined) || []).includes("other") && (
+                <label className="other">
+                  What is it?
+                  <input type="text" placeholder="Photography, animals, journalism" autoComplete="off" maxLength={60} value={answers.roleOther || ""} onChange={(e) => setAnswer("roleOther", e.target.value)} />
+                </label>
+              )}
 
-            <div className="nav">
-              <button className="btn ghost" style={{ visibility: qIndex === 0 ? "hidden" : "visible" }} onClick={goBack} disabled={computing}>
-                Back
-              </button>
-              <button className="btn" onClick={goNext} disabled={computing || isAnswerEmpty(currentQ, answers)}>
-                {computing ? progressMsg || "Working…" : qIndex === QUESTIONS.length - 1 ? "See my shortlist" : "Next"}
-              </button>
-              <span className="note">{qHint}</span>
+              <div className="cta-row q-nav">
+                {qIndex > 0 && (
+                  <button className="btn ghost" onClick={goBack}>
+                    Back
+                  </button>
+                )}
+                <button className="btn" onClick={goNext} disabled={isAnswerEmpty(currentQ, answers)}>
+                  {qIndex === QUESTIONS.length - 1 ? "See my matches" : "Next"}
+                </button>
+                <span className="small red" role="status">
+                  {qHint}
+                </span>
+              </div>
             </div>
           </div>
         </main>
       )}
 
-      {view === "res" && results && user?.lat !== undefined && (
-        <main className="wrap">
-          <div className="res">
-            <div className="reshead">
-              <div>
-                <h2>{answers.stage === "hs" ? "Businesses worth pitching" : "Your shortlist"}</h2>
-                <p className="note" style={{ marginTop: 6 }}>
-                  {searchFailed
-                    ? `Couldn't reach the search just then for ${hsCity || answers.loc!.label}.`
-                    : answers.stage === "hs"
-                      ? `${results.length} real businesses within ${effectiveLim} miles of ${hsCity || answers.loc!.label}.`
-                      : coverage
-                        ? `${results.length} live listings ranked from ${answers.loc!.label}.`
-                        : `We don't have live coverage for ${answers.loc!.label} yet. Coverage today is the US, UK, Canada, Australia, and about a dozen more countries, mostly in Europe.`}
-                </p>
-                {answers.stage === "hs" && (
-                  <p className="note" style={{ marginTop: 4 }}>
-                    Real internships open to high schoolers are almost nonexistent as formal job postings, so instead
-                    of listings, these are actual nearby businesses matched to what you&apos;re interested in. None
-                    of them have a posted opening. Tap one for the full pitch and a sample cold email.
-                  </p>
+      {view === "res" && !computing && results && hasList && (
+        <Matches
+          key={`${results.length}-${results[0]?.id ?? ""}`}
+          hs={isHs}
+          list={ranked}
+          title={isHs ? "Places worth pitching" : "Your matches"}
+          summary={
+            searchFailed
+              ? `The search couldn't run just then for ${place}.`
+              : isHs
+                ? `${results.length} real businesses within ${effectiveLim} miles of ${place}. None of them has posted an opening.`
+                : coverage
+                  ? `${results.length} live listings, ranked from ${answers.loc?.label ?? "you"}.`
+                  : `We don't have live listings for ${answers.loc?.label ?? "that place"} yet.`
+          }
+          emptyText={
+            searchFailed
+              ? "The business directory didn't respond. Nothing is wrong with your answers. Wait a minute and search again."
+              : !coverage
+                ? "Try a city in the US, UK, Canada, Australia or Western Europe."
+                : "Nothing matched. Try a longer distance on question 2, or a bigger city nearby."
+          }
+          dial={dial}
+          pitches={pitches}
+          reading={reading}
+          tracker={tracker.items}
+          scout={
+            isHs && results.length > 0 ? (
+              <Scout
+                key={scout.role}
+                role={scout.role || roleLabel(answers)}
+                running={scouting}
+                picks={scout.ids.flatMap((id) => ranked.filter((c) => c.id === id))}
+                left={scoutable(ranked).filter((c) => !scout.ids.includes(c.id)).length}
+                pitches={pitches}
+                reading={reading}
+                errors={pitchError}
+                tracker={tracker.items}
+                onRun={(role) => void runScout(role)}
+                onOpen={openListing}
+                onReview={reviewEmails}
+              />
+            ) : null
+          }
+          scouted={isHs ? scout.ids : []}
+          reports={reports}
+          onOpen={openListing}
+          actions={
+            <>
+              {searchFailed && (
+                <button className="btn sm" onClick={() => void searchAgain(false)}>
+                  Search again
+                </button>
+              )}
+              {answers.stage !== "hs" && (
+                <button className="btn sm" onClick={() => void searchAgain(false, !isHs)}>
+                  {isHs ? "See posted listings" : "Find places that haven't posted"}
+                </button>
+              )}
+              <button className="btn ghost sm" onClick={() => go("q", 0)}>
+                Change answers
+              </button>
+              {results.length > 0 && (
+                <button className="btn ghost sm" onClick={() => csvDownload(ranked)}>
+                  Download list
+                </button>
+              )}
+            </>
+          }
+          wide={
+            isHs ? (
+              <div className="side-pro">
+                <h2>{wide ? "Wide search is on" : "Search 10x more"}</h2>
+                <p className="small">{wide ? "This list came from up to 2,000 businesses." : "Look through up to 2,000 businesses instead of 200."}</p>
+                {!wide && (
+                  <button className="btn sm lime" onClick={() => (tracker.pro ? void searchAgain(true) : go("pro"))}>
+                    {tracker.pro ? "Run a wide search" : "See Nest Pro"}
+                  </button>
                 )}
               </div>
-              <div className="res-actions">
-                <button className="btn ghost sm" onClick={() => go("q", 0)}>
-                  Change answers
-                </button>
-                <button className="btn ghost sm" onClick={() => csvDownload(results)}>
-                  Download CSV
-                </button>
-                {status === "authenticated" &&
-                  (delState === "done" ? (
-                    <span className="note del-note">Deleted from our database.</span>
-                  ) : delState === "confirm" || delState === "working" ? (
-                    <>
-                      <button className="btn ghost sm danger" onClick={deleteSavedData} disabled={delState === "working"}>
-                        {delState === "working" ? "Deleting…" : "Yes, delete it"}
-                      </button>
-                      <button className="btn ghost sm" onClick={() => setDelState("idle")} disabled={delState === "working"}>
-                        Cancel
-                      </button>
-                    </>
-                  ) : (
-                    <button className="btn ghost sm" onClick={() => setDelState("confirm")}>
-                      {delState === "err" ? "Delete failed. Retry" : "Delete my saved data"}
-                    </button>
-                  ))}
-              </div>
-            </div>
-
-            {results.length > 0 ? (
-              <div className="res-grid">
-                <aside className="res-side">
-                  <ResultsStats results={results} lim={effectiveLim} />
-
-                  <div className="dialrow">
-                    <Dial list={resDial} size={Math.min(resDialSize, 240)} />
-                  </div>
-
-                  <div className="legend">
-                    <span>
-                      <i className="dot" style={{ background: "var(--near)" }} /> within your range
-                    </span>
-                    <span>
-                      <i className="dot" style={{ background: "var(--mid)" }} /> a stretch
-                    </span>
-                    <span>
-                      <i className="dot" style={{ background: "var(--far)" }} /> too far to commute
-                    </span>
-                    <span>each ring is a distance band from where you are</span>
-                  </div>
-
-                  <div className="tabs">
-                    {["Best matches", "Closest first", "Most recent"].map((t, i) => (
-                      <button key={t} className={`tab${i === tab ? " on" : ""}`} onClick={() => setTab(i)}>
-                        {t}
-                      </button>
-                    ))}
-                  </div>
-                </aside>
-
-                <div className="list">
-                  {sortedList.map((c, i) => (
-                    <ResultRow
-                      key={c.id}
-                      c={c}
-                      rank={i + 1}
-                      lead={i < 3 && tab === 0}
-                      band={band(c.d, effectiveLim)}
-                      lim={effectiveLim}
-                      onContact={setContactFor}
-                    />
-                  ))}
-                </div>
-              </div>
-            ) : (
-              <div className="list">
-                <div className="empty">
-                  {searchFailed
-                    ? "The business directory we search didn't respond just then. Nothing is wrong with your answers: hit Change answers and search again."
-                    : answers.stage === "hs"
-                      ? "Couldn't find nearby businesses matching this. Try widening the distance on question 2, or a bigger nearby city."
-                      : !coverage
-                        ? "Try a city in a country we have live coverage for."
-                        : "Nothing matched. Try widening the distance on question 2, or a bigger nearby city."}
-                </div>
-              </div>
-            )}
-          </div>
-        </main>
+            ) : null
+          }
+        />
       )}
 
-      {view === "res" && (
-        <footer>
-        <div className="wrap">
-          {answers.stage === "hs" ? (
-            <>
-              High-school results come from OpenStreetMap&apos;s real, open business data, re-fetched every time you
-              run the questionnaire, not a static dataset. None of these businesses posted an opening; every one is
-              a suggested cold-outreach target based on distance and your stated interests, not a confirmed job.
-              Contact details (phone, website, email) are whatever that business has published publicly and may be
-              out of date. Double-check before reaching out.
-            </>
-          ) : (
-            <>
-              Listings come from a live jobs-search API and are re-fetched every time you run the questionnaire, not
-              a static dataset. Distance uses the listing&apos;s stated location, with a real driving route where we
-              could get one and a straight-line estimate otherwise. &quot;Remote / hybrid / in person&quot; and pay
-              are read from the listing text automatically and can be wrong. Check the actual posting before you
-              apply. Live coverage is currently limited to a set of countries, mostly the US, UK, Canada, Australia,
-              and Western Europe.
-            </>
-          )}
-          <p className="legal-links">
-            <Link href="/privacy">Privacy Policy</Link>
-            <Link href="/terms">Terms of Service</Link>
-          </p>
-        </div>
+      {view === "track" && !computing && (
+        <Tracker
+          items={items}
+          pro={tracker.pro}
+          now={now}
+          details={details}
+          emailFor={(id) => tracker.items[id]?.listing.contactEmail || pitches[id]?.email || ""}
+          onOpen={(t) => openListing(t.listing)}
+          onUpdate={updateItem}
+          onReply={reply}
+          onRemove={(id) =>
+            setTracker((t) => {
+              const next = { ...t.items };
+              delete next[id];
+              return { ...t, items: next };
+            })
+          }
+          onPro={() => go("pro")}
+          onPractice={(id) => {
+            setPracticeId(id);
+            go("practice");
+          }}
+          onMatches={start}
+        />
+      )}
+
+      {view === "practice" && !computing && <Practice key={practiceId} items={items} startId={practiceId} pro={tracker.pro} onPro={() => go("pro")} />}
+
+      {view === "pro" && !computing && (
+        <Pro
+          on={tracker.pro}
+          onToggle={() => setTracker((t) => ({ ...t, pro: !t.pro }))}
+          onWide={() => (isHs && allAnswered(answers) ? void searchAgain(true) : start())}
+          onTracker={() => go("track")}
+          onPractice={() => go("practice")}
+        />
+      )}
+
+      {view === "res" && !computing && hasList && (
+        <footer className="foot">
+          <div className="wrap">
+            <p>
+              {isHs
+                ? "Businesses come from OpenStreetMap, fetched live each time you search. Predictions and pitches are written by AI and can be wrong, so read them before you send anything. Contact details may be out of date. Distances are by road, and some are estimated."
+                : "Listings are fetched live each time you search. Pay and remote or in-person are read from the listing text and can be wrong, so check the posting before you apply. Transit and bike times are estimated from driving time."}
+            </p>
+            <div className="foot-row">
+              <nav aria-label="Legal">
+                <Link href="/privacy">Privacy</Link>
+                <Link href="/terms">Terms</Link>
+              </nav>
+              {status === "authenticated" &&
+                (delState === "done" ? (
+                  <span role="status">Deleted from our database.</span>
+                ) : delState === "confirm" || delState === "working" ? (
+                  <span className="cta-row">
+                    <button className="btn sm danger" onClick={deleteSavedData} disabled={delState === "working"}>
+                      {delState === "working" ? "Deleting" : "Yes, delete it all"}
+                    </button>
+                    <button className="btn ghost sm" onClick={() => setDelState("idle")} disabled={delState === "working"}>
+                      Keep it
+                    </button>
+                  </span>
+                ) : (
+                  <button className="link" onClick={() => setDelState("confirm")}>
+                    {delState === "err" ? "Delete failed. Try again" : "Delete my saved data"}
+                  </button>
+                ))}
+            </div>
+          </div>
         </footer>
       )}
 
-      {contactFor && (
-        <ContactModal
-          listing={contactFor}
-          onClose={() => setContactFor(null)}
-          inCalifornia={/\bCalifornia\b|,\s*CA\b/.test(`${hsCity} ${answers.loc?.label ?? ""} ${contactFor.locationLabel}`)}
+      {openFor && (
+        <PitchPanel
+          key={openFor.id}
+          c={openFor}
+          item={tracker.items[openFor.id]}
+          pitch={pitches[openFor.id] ?? null}
+          loading={Boolean(reading[openFor.id])}
+          error={pitchError[openFor.id] ?? ""}
+          details={details}
+          queue={queue.includes(openFor.id) ? [queue.indexOf(openFor.id) + 1, queue.length] : null}
+          canSend={GMAIL_SEND && (session?.gmailUntil ?? 0) > now}
+          onConnect={GMAIL_SEND ? () => connectGmail(openFor.id) : undefined}
+          onNext={() => {
+            if (!nextInQueue(openFor.id)) setOpenFor(null);
+          }}
+          inCalifornia={/\bCalifornia\b|,\s*CA\b/.test(`${hsCity} ${answers.loc?.label ?? ""} ${openFor.locationLabel}`)}
+          onDetails={(d) => {
+            setDetails(d);
+            save("details", d);
+          }}
+          onRetry={() => void readBusiness(openFor)}
+          onSaveDraft={(subject, body) => saveItem(openFor, { subject, body })}
+          onSent={(subject, body) => {
+            setNow(Date.now());
+            saveItem(openFor, { subject, body, status: "sent", sentAt: Date.now() });
+          }}
+          onClose={() => {
+            setOpenFor(null);
+            setQueue([]);
+          }}
         />
       )}
     </>
-  );
-}
-
-function StatCard({ icon, iconBg, value, label }: { icon: ReactNode; iconBg: string; value: number | string; label: string }) {
-  return (
-    <div className="statcard">
-      <div className="icon" style={{ background: iconBg }}>
-        {icon}
-      </div>
-      <b>{value}</b>
-      <span>{label}</span>
-    </div>
-  );
-}
-
-function ResultsStats({ results, lim }: { results: ScoredListing[]; lim: number }) {
-  const near = results.filter((c) => c.d !== null && c.d <= lim).length;
-  const mid = results.filter((c) => c.d !== null && c.d > lim && c.d <= lim * 2).length;
-  const rem = results.filter((c) => c.d === null).length;
-  const best = results.length ? results[0].s : 0;
-  return (
-    <div className="statcards">
-      <StatCard
-        iconBg="var(--line-2)"
-        icon={
-          <svg width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true">
-            <rect x="3" y="6" width="14" height="10" rx="2" stroke="var(--ink-2)" strokeWidth="1.8" />
-            <path d="M7 6V5a3 3 0 0 1 6 0v1" stroke="var(--ink-2)" strokeWidth="1.8" />
-          </svg>
-        }
-        value={results.length}
-        label="Total matches"
-      />
-      <StatCard
-        iconBg="var(--accent-soft)"
-        icon={
-          <svg width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true">
-            <path
-              d="M10 18s6-5.2 6-9.6A6 6 0 0 0 4 8.4C4 12.8 10 18 10 18Z"
-              stroke="var(--accent-2)"
-              strokeWidth="1.8"
-              strokeLinejoin="round"
-            />
-            <circle cx="10" cy="8.4" r="1.8" stroke="var(--accent-2)" strokeWidth="1.8" />
-          </svg>
-        }
-        value={near}
-        label={`Within ${lim} miles`}
-      />
-      <StatCard
-        iconBg="var(--line-2)"
-        icon={
-          <svg width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true">
-            <circle cx="10" cy="10" r="7" stroke="var(--ink-2)" strokeWidth="1.8" />
-            <path d="M10 6v4l3 2" stroke="var(--ink-2)" strokeWidth="1.8" strokeLinecap="round" />
-          </svg>
-        }
-        value={mid + rem}
-        label={rem > 0 ? "A stretch or remote" : "A stretch"}
-      />
-      <StatCard
-        iconBg="var(--lime-soft)"
-        icon={
-          <svg width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true">
-            <path
-              d="M10 2.5l2.2 4.6 5 .7-3.6 3.6.9 5-4.5-2.4-4.5 2.4.9-5-3.6-3.6 5-.7L10 2.5Z"
-              stroke="var(--lime-ink)"
-              strokeWidth="1.6"
-              strokeLinejoin="round"
-            />
-          </svg>
-        }
-        value={best}
-        label="Best score"
-      />
-    </div>
   );
 }

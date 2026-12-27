@@ -22,11 +22,16 @@ import type { RoleKey } from "./types";
 // wants at a tech company specifically (vs. trades/healthcare/hospitality/retail, which are
 // genuinely local-business roles), so each of those includes it, on top of the role's own
 // more specific category.
+const EVERYDAY_SHOPS = '["shop"~"^(bakery|florist|books|gift|clothes|bicycle|pet|toys|garden_centre|hairdresser|art|coffee)$"]';
+const EVERYDAY_FOOD = '["amenity"~"^(cafe|restaurant|ice_cream)$"]';
+
 export const ROLE_OSM_FILTERS: Record<RoleKey, string[]> = {
-  marketing: ['["office"~"^(it|advertising_agency|marketing|newspaper|publisher)$"]'],
-  ops: ['["office"~"^(it|company|consulting|financial|coworking)$"]'],
+  // Marketing, design and operations also search ordinary shops and cafes. An agency already has
+  // people for this; the bakery with no one running its Instagram is the better pitch.
+  marketing: [EVERYDAY_SHOPS, EVERYDAY_FOOD, '["office"~"^(it|advertising_agency|marketing|newspaper|publisher)$"]'],
+  ops: [EVERYDAY_SHOPS, '["office"~"^(it|company|consulting|financial|coworking)$"]'],
   eng: ['["office"~"^(it|engineer|telecommunication)$"]', '["shop"="computer"]'],
-  design: ['["office"~"^(it|architect)$"]', '["craft"~"^(photographer|sign_maker)$"]'],
+  design: [EVERYDAY_SHOPS, EVERYDAY_FOOD, '["office"~"^(it|architect)$"]', '["craft"~"^(photographer|sign_maker)$"]'],
   data: ['["office"~"^(it|research)$"]'],
   trades: ['["craft"~"^(electrician|plumber|carpenter|hvac|painter|roofer|metal_construction)$"]'],
   healthcare: ['["amenity"~"^(clinic|dentist|veterinary|pharmacy)$"]'],
@@ -75,11 +80,15 @@ interface OverpassResponse {
   remark?: string;
 }
 
+// How many businesses one search looks through. Nest Pro looks through ten times as many.
+export const SCAN_FREE = 200;
+export const SCAN_PRO = 2_000;
+
 // A bbox filter lets Overpass use its spatial index directly, tested directly against the
 // public instance, this consistently ran several times faster than the equivalent "around"
 // (radial) filter. The bbox is a rectangle, not a circle, so the exact radius is re-applied
 // afterward (fetchLocalBusinesses) before anything is shown.
-export function buildQuery(lat: number, lng: number, radiusMiles: number, filters: string[], budgetMs: number): string {
+export function buildQuery(lat: number, lng: number, radiusMiles: number, filters: string[], budgetMs: number, limit = SCAN_FREE): string {
   // Overpass's own timeout is told the time we actually have left, never more, so the server
   // gives up before our fetch does rather than us abandoning work it is still doing.
   const budget = Math.max(10, Math.floor(budgetMs / 1000) - 2);
@@ -92,7 +101,7 @@ export function buildQuery(lat: number, lng: number, radiusMiles: number, filter
   const clauses = filters.map((f) => `  node${f}["name"];\n  way${f}["name"];`).join("\n");
   // No "meta": measured from Campbell, California, it made the same query's time swing from a
   // steady ~17s to as much as 28.8s, and a run past the timeout returns nothing at all.
-  return `[out:json][timeout:${budget}][bbox:${south},${west},${north},${east}];\n(\n${clauses}\n);\nout center 200;`;
+  return `[out:json][timeout:${budget}][bbox:${south},${west},${north},${east}];\n(\n${clauses}\n);\nout center ${limit};`;
 }
 
 // Which Overpass server to ask. One at a time, in order: a mirror first, then the main instance.
@@ -249,20 +258,26 @@ export async function searchNominatim(
 // before starting the fallback made a search take over a minute. The main instance's fuller
 // answer wins whenever it comes back. Throws only if everything failed; the caller then lets
 // the server try.
-export async function searchOsmFromBrowser(lat: number, lng: number, radiusMiles: number, roles: RoleKey[]): Promise<OverpassElement[]> {
+export async function searchOsmFromBrowser(lat: number, lng: number, radiusMiles: number, roles: RoleKey[], limit = SCAN_FREE): Promise<OverpassElement[]> {
   const filters = filtersForRoles(roles);
   try {
-    return await postOverpass(OVERPASS_MIRROR, buildQuery(lat, lng, radiusMiles, filters, 12_000), 12_000);
+    return await postOverpass(OVERPASS_MIRROR, buildQuery(lat, lng, radiusMiles, filters, 12_000, limit), 12_000);
   } catch {
     // Next servers.
   }
   const fallback = searchNominatim(lat, lng, radiusMiles, filters);
   fallback.catch(() => {});
   try {
-    return await postOverpass(OVERPASS_MAIN, buildQuery(lat, lng, radiusMiles, filters, 35_000), 35_000);
+    return await postOverpass(OVERPASS_MAIN, buildQuery(lat, lng, radiusMiles, filters, 35_000, limit), 35_000);
   } catch {
     return fallback;
   }
+}
+
+// Only the tags the site uses, so a 2,000-business search stays a small upload.
+const TAGS_USED = /^(name|brand:wikidata|shop|office|craft|healthcare|amenity|tourism|website|email|phone|contact:(website|email|phone)|addr:(housenumber|street|city|state))$/;
+export function slimElements(list: OverpassElement[]): OverpassElement[] {
+  return list.map((e) => ({ ...e, tags: Object.fromEntries(Object.entries(e.tags ?? {}).filter(([k]) => TAGS_USED.test(k))) }));
 }
 
 // The records a browser sends are untrusted input. Only well-formed elements with a name and
