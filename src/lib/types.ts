@@ -106,6 +106,7 @@ export interface RawListing {
   kind?: "posted" | "company" | "project";
   // What the posting says about who may apply (lib/eligibility.ts).
   openTo?: "hs" | "any" | "adult" | "college" | "unknown";
+  openQuote?: string; // the posting's own words saying high schoolers can apply
   fullText?: boolean; // the whole posting was read, so "any" can be trusted
   // High-school-stage results only: this is a real local business with no known opening,
   // suggested as a cold-outreach target (see src/lib/localBusinesses.ts), not a job listing.

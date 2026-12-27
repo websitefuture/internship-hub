@@ -3,7 +3,6 @@
 import { useEffect, useRef, useState } from "react";
 import { aiErrorText, ApiError, sendEmail } from "@/lib/clientApi";
 import { blanksIn, buildEmail, fill, gmail, mailto, type Details, type EmailContext } from "@/lib/email";
-import { OPEN_LABEL } from "./Matches";
 import type { Pitch, ScoredListing, TrackItem } from "@/lib/types";
 
 export const FIT_LABEL: Record<Pitch["fit"], string> = { good: "Good chance", possible: "Possible", long: "Long shot" };
@@ -182,10 +181,11 @@ export function PitchPanel(p: Props) {
             {!site && !c.phone && !to && <span className="small">No website, phone or email on record. Try stopping by in person.</span>}
           </p>
         )}
-        {!c.coldOutreach && p.context.hs && (
-          <p className={`open ${c.openTo ?? "unknown"} open-lead`}>
-            {OPEN_LABEL[c.openTo ?? "unknown"]}
-          </p>
+        {!c.coldOutreach && p.context.hs && c.openQuote && (
+          <div className="open-lead">
+            <p className="open hs">Open to high schoolers</p>
+            {c.openQuote !== c.title && <p>&ldquo;{c.openQuote}&rdquo;</p>}
+          </div>
         )}
         {!c.coldOutreach && c.description && <p className="about">{c.description.slice(0, 420)}{c.description.length > 420 ? "..." : ""}</p>}
         {!c.coldOutreach && c.url && (

@@ -628,6 +628,7 @@ export default function HomeClient() {
     setFound((f) => ({ ...f, [part]: "loading" }));
     let list: ScoredListing[] = [];
     let failed = false;
+    let unread = 0;
     try {
       // The slow OpenStreetMap query runs here in the browser, which has no time limit, and the
       // server only scores the records (see lib/overpass.ts for why). If it fails, the server
@@ -646,9 +647,10 @@ export default function HomeClient() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ answers: a, loc, osm, pro, cold: part === "cold" }),
       });
-      const data = (await res.json()) as { results?: ScoredListing[]; error?: string; coverage?: boolean; hsCity?: string; town?: string; countryCode?: string };
+      const data = (await res.json()) as { results?: ScoredListing[]; error?: string; coverage?: boolean; hsCity?: string; town?: string; countryCode?: string; unread?: number };
       if (id !== searchRef.current) return;
       list = data.results ?? [];
+      unread = data.unread ?? 0;
       // An empty list because the search could not run is a different thing from an empty list
       // because nowhere matched, and each says so on the page.
       failed = Boolean(data.error) && !list.length;
@@ -670,8 +672,8 @@ export default function HomeClient() {
       if (viewRef.current !== "res") go("res");
     }
     // Who can apply is usually further down a posting than the search shows, so for a high
-    // schooler the top ones are read in full once the list is on screen.
-    if (part === "posted" && list.length && a.stage === "hs") void checkPostings(a, id);
+    // schooler the rest are read in full, and the ones that say yes join the list.
+    if (part === "posted" && unread && a.stage === "hs") void checkPostings(a, id, unread);
     if (part === "cold" && list.length) {
       void readMore("company", list, a);
       if (!remoteOnly(a)) void readMore("project", list, a);
@@ -679,42 +681,29 @@ export default function HomeClient() {
     keepResults(a);
   }
 
-  async function checkPostings(a: Answers, id: number) {
+  async function checkPostings(a: Answers, id: number, unread: number) {
     setChecking(true);
     try {
-      const show = (posted: ScoredListing[]) => {
-        partsRef.current.posted = posted;
-        setResults([...posted, ...(partsRef.current.cold ?? [])]);
-      };
-      const unknown = (l: ScoredListing[]) => l.filter((c) => c.openTo === "unknown").length;
-      // About ten postings a round. Ones that turn out to want college students drop out, labels
-      // fill in on the rest, and the list is put in its
-      // final order once at the end, so it doesn't keep moving under the student.
-      let latest: ScoredListing[] | null = null;
-      let left = unknown(partsRef.current.posted ?? []);
-      for (let round = 0; round < 4 && left > 0; round++) {
+      let left = unread;
+      // About ten postings a round.
+      for (let round = 0; round < 7 && left > 0; round++) {
         const res = await fetch("/api/search-live", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ answers: a, loc: { ...a.loc, ...placeRef.current }, read: true }),
         });
-        const data = (await res.json()) as { results?: ScoredListing[]; error?: string };
+        const data = (await res.json()) as { results?: ScoredListing[]; error?: string; unread?: number };
         if (id !== searchRef.current) return;
         if (data.error || !data.results) break;
-        const list = data.results;
-        latest = list;
-        const byId = new Map(list.map((c) => [c.id, c]));
-        show((partsRef.current.posted ?? []).flatMap((c) => byId.get(c.id) ?? []));
-        const now = unknown(list);
+        partsRef.current.posted = data.results;
+        setResults([...data.results, ...(partsRef.current.cold ?? [])]);
+        const now = data.unread ?? 0;
         if (now >= left) break;
         left = now;
       }
-      if (latest) {
-        show(latest);
-        keepResults(a);
-      }
+      keepResults(a);
     } catch {
-      // The list already on screen stands, with "Check who can apply" on it.
+      // What is on screen already says high schoolers can apply, so it stands.
     } finally {
       if (id === searchRef.current) setChecking(false);
     }
@@ -766,7 +755,7 @@ export default function HomeClient() {
   const ranked = useMemo(() => {
     const cold = rankWithLearning((results ?? []).filter((c) => c.coldOutreach), learned, pitches);
     return {
-      posted: (results ?? []).filter((c) => !c.coldOutreach && !(answers.stage === "hs" && c.openTo === "college")).map((c): Ranked => ({ ...c, base: c.s, yesHere: 0, tagNote: "" })),
+      posted: (results ?? []).filter((c) => !c.coldOutreach && (answers.stage !== "hs" || c.openTo === "hs")).map((c): Ranked => ({ ...c, base: c.s, yesHere: 0, tagNote: "" })),
       company: cold.filter((c) => c.kind === "company"),
       project: cold.filter((c) => c.kind === "project"),
     };

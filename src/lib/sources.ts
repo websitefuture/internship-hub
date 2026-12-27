@@ -124,6 +124,7 @@ export async function searchAllSources(opts: {
   // How far the student will go, for the one source that can search by distance.
   withinMiles: number;
   readFull?: boolean;
+  hs?: boolean;
   // The search request's shared time budget, handed down to every provider call.
   deadline?: Deadline;
 }): Promise<RawListing[]> {
@@ -133,7 +134,12 @@ export async function searchAllSources(opts: {
   // to say, all three at once, and none of them is allowed to fail the whole search.
   const [adzuna, muse, boards] = await Promise.all([
     ADZUNA_COUNTRIES.has(opts.countryCode)
-      ? searchInternships(opts).catch(() => [] as RawListing[])
+      ? searchInternships(opts).catch((err) => {
+          // Nearly every posting open to high schoolers comes from here, so without it "no openings
+          // near you" would be a guess. The page offers to try again instead.
+          if (opts.hs) throw err;
+          return [] as RawListing[];
+        })
       : Promise.resolve([] as RawListing[]),
     searchMuse(opts.cityLabel, opts.wantsRemote, opts.deadline).catch(() => [] as RawListing[]),
     searchBoards({ lat: opts.lat, lng: opts.lng, maxMiles: opts.maxMiles, deadline: opts.deadline }).catch(() => [] as RawListing[]),

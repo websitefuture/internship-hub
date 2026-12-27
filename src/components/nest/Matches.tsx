@@ -6,7 +6,6 @@ import type { Ranked } from "@/lib/learning";
 import type { Pitch, TrackItem } from "@/lib/types";
 
 export const STATUS_LABEL: Record<TrackItem["status"], string> = { draft: "Draft saved", sent: "Waiting for a reply", yes: "Said yes", no: "Said no", none: "No reply" };
-export const OPEN_LABEL = { hs: "Open to high schoolers", any: "No college requirement found", unknown: "Check who can apply", adult: "You must be 18 or older", college: "Asks for college students" } as const;
 export type PartState = "loading" | "done" | "failed";
 export type LeadKind = "company" | "project";
 
@@ -89,11 +88,13 @@ function Posted(p: Props) {
             Try it again
           </button>
         </p>
+      ) : list.length === 0 && p.checking ? (
+        <p className="reading wait checking">Reading each posting to see who can apply</p>
       ) : list.length === 0 ? (
         <p className="none">
           {p.coverage ? (
             <>
-              We found no openings in {p.field} near you{p.hs ? " that take high schoolers" : ""} right now. The companies below are your best shot, or{" "}
+              We found no openings in {p.field} near you{p.hs ? " that say high schoolers can apply" : ""} right now. The companies below are your best shot, or{" "}
               <button className="link" onClick={p.onChange}>
                 change your answers
               </button>
@@ -114,11 +115,10 @@ function Posted(p: Props) {
               ))}
             </div>
           )}
-          {p.checking && <p className="reading small checking">Taking out the ones for college students</p>}
+          {p.checking && <p className="reading small checking">Checking more postings</p>}
           <ol className="matches">
             {list.slice(0, shown).map((c) => {
               const status = p.tracker[c.id]?.status;
-              const open = c.openTo ?? "unknown";
               return (
                 <li key={c.id}>
                   <Score s={c.s} />
@@ -127,7 +127,6 @@ function Posted(p: Props) {
                       <button onClick={() => p.onOpen(c)}>{c.title}</button>
                     </h3>
                     <p className="m-line">{[c.company, miles(c.d), payLabel(c)].filter(Boolean).join(" · ")}</p>
-                    {p.hs && (open === "hs" || open === "adult" || (open === "unknown" && !p.checking)) && <p className={`open ${open}`}>{OPEN_LABEL[open]}</p>}
                     {status && <p className={`open st-${status}`}>{STATUS_LABEL[status]}</p>}
                   </div>
                   <div className="m-side">
@@ -236,7 +235,7 @@ function Leads(p: Props & { kind: LeadKind; list: Ranked[]; title: string; none:
 export function Matches(p: Props) {
   const count = (state: PartState, n: number) => (state === "loading" ? "..." : String(n));
   const jumps: [string, string, string][] = [
-    ["internships", count(p.postedState, p.posted.length), p.posted.length === 1 ? "internship" : "internships"],
+    ["internships", count(p.checking && !p.posted.length ? "loading" : p.postedState, p.posted.length), p.posted.length === 1 ? "internship" : "internships"],
     ["companies", count(p.coldState, p.companies.length), p.companies.length === 1 ? "company" : "companies"],
     ...(p.projects ? [["small-businesses", count(p.coldState, p.projects.length), p.projects.length === 1 ? "small business" : "small businesses"] as [string, string, string]] : []),
   ];

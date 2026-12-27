@@ -125,6 +125,8 @@ export async function searchInternships(opts: {
   wantsRemote?: boolean;
   // Read the top postings in full to learn who can apply. Slower, so asked for separately.
   readFull?: boolean;
+  // Also search for postings that mention high school, which are a handful among hundreds.
+  hs?: boolean;
   deadline?: Deadline;
 }): Promise<RawListing[]> {
   const appId = process.env.ADZUNA_APP_ID;
@@ -143,14 +145,22 @@ export async function searchInternships(opts: {
   }
   // The free key allows a limited number of searches a day, so everyone asking the same thing in
   // the same town on the same day shares one. The key holds no address, only the town's name.
-  const key = "jobs4:" + crypto.createHash("sha256").update(`${new Date().toISOString().slice(0, 10)}|${cc}|${params}`).digest("hex");
+  const key = "jobs5:" + crypto.createHash("sha256").update(`${new Date().toISOString().slice(0, 10)}|${cc}|${params}${opts.hs ? "|hs" : ""}`).digest("hex");
   const cached = await brain<{ value: AdzunaResult[] | null }>("/cache/get", { key }, 3_000).catch(() => ({ value: null }));
   let found = cached.value;
   if (!found) {
-    const res = await fetch(`${ADZUNA_BASE}/${cc}/search/1?${params}&app_id=${appId}&app_key=${appKey}`, { signal: AbortSignal.timeout(budgetFor(12000, opts.deadline)) });
-    if (!res.ok) throw new Error(`Adzuna ${res.status}`);
-    const data = (await res.json()) as { results?: AdzunaResult[] };
-    found = Array.isArray(data.results) ? data.results.filter((r) => INTERN_TITLE.test(r.title ?? "")) : [];
+    const ask = async (p: URLSearchParams): Promise<AdzunaResult[]> => {
+      const res = await fetch(`${ADZUNA_BASE}/${cc}/search/1?${p}&app_id=${appId}&app_key=${appKey}`, { signal: AbortSignal.timeout(budgetFor(12000, opts.deadline)) });
+      if (!res.ok) throw new Error(`Adzuna ${res.status}`);
+      const data = (await res.json()) as { results?: AdzunaResult[] };
+      return Array.isArray(data.results) ? data.results.filter((r) => INTERN_TITLE.test(r.title ?? "")) : [];
+    };
+    const named = new URLSearchParams(params);
+    named.set("what_phrase", "high school");
+    const [plain, school] = await Promise.all([ask(params), opts.hs ? ask(named).catch(() => []) : []]);
+    // The ones that mention high school go first, so they are also the first to be read.
+    const ids = new Set(school.map((r) => String(r.id)));
+    found = [...school, ...plain.filter((r) => !ids.has(String(r.id)))];
   }
   const learned = opts.readFull && (await readPostings(found, words, opts.deadline));
   if (found.length && (learned || !cached.value)) await brain("/cache/put", { key, value: found }, 3_000).catch(() => {});

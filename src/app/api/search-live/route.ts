@@ -8,7 +8,7 @@ import { sanitizeElements, type OverpassElement } from "@/lib/overpass";
 import { getDriveTimes } from "@/lib/routing";
 import { deadLinks } from "@/lib/linkCheck";
 import { Deadline, KEEPALIVE_MS, SEARCH_BUDGET_MS } from "@/lib/deadline";
-import { openTo, postgradOnly, returningOnly } from "@/lib/eligibility";
+import { highSchoolProof, openTo, postgradOnly, returningOnly } from "@/lib/eligibility";
 import { scoreLive } from "@/lib/scoring";
 import type { Answers, DriveTime, LocationAnswer, RawListing, RoleKey, ScoredListing } from "@/lib/types";
 
@@ -190,6 +190,7 @@ async function search(answers: Answers, loc: LocationAnswer, deadline: Deadline,
       roleOther: (answers.role || []).includes("other") ? answers.roleOther : undefined,
       withinMiles: radiusMilesForAnswers(answers.max),
       readFull: read,
+      hs: answers.stage === "hs",
       deadline,
     });
   } catch {
@@ -206,9 +207,13 @@ async function search(answers: Answers, loc: LocationAnswer, deadline: Deadline,
   const student = answers.stage === "hs" || answers.stage === "ug";
   raw = raw.filter((r) => !returningOnly(r.title) && (!student || !postgradOnly(r.title, r.description))).map((r) => ({ ...r, kind: "posted" as const, openTo: openTo(r.title, r.description, r.fullText || (r.source !== "Adzuna" && r.description.length > 800)) }));
 
-  // A high schooler never sees a posting that asks for college students (owner's rule).
-  if (answers.stage === "hs") raw = raw.filter((r) => r.openTo !== "college");
-  if (raw.length === 0) return NextResponse.json({ town: cityLabel, countryCode, results: [], coverage: true });
+  // A high schooler only sees postings that say high schoolers can apply. One that says nothing
+  // is left out, the same as one that says no (owner's rule). `unread` is how many still have to
+  // be read in full before that is known.
+  const hs = answers.stage === "hs";
+  const unread = hs ? raw.filter((r) => r.source === "Adzuna" && !r.fullText && r.openTo !== "college").length : 0;
+  if (hs) raw = raw.flatMap((r) => (r.openTo === "hs" ? { ...r, openQuote: highSchoolProof(r.title, r.description) ?? undefined } : []));
+  if (raw.length === 0) return NextResponse.json({ town: cityLabel, countryCode, results: [], unread, coverage: true });
 
   const byDistance = raw
     .map((r) => ({ r, dist: r.lat !== null && r.lng !== null ? miles(loc.lat, loc.lng, r.lat, r.lng) : null }))
@@ -254,7 +259,7 @@ async function search(answers: Answers, loc: LocationAnswer, deadline: Deadline,
     // scoreLive falls back to a straight-line estimate per listing
   }
 
-  return NextResponse.json({ town: cityLabel, countryCode, results: shortlist(scoreLive(answers, { lat: loc.lat, lng: loc.lng }, listings, driveTimes), answers), coverage: true });
+  return NextResponse.json({ town: cityLabel, countryCode, results: shortlist(scoreLive(answers, { lat: loc.lat, lng: loc.lng }, listings, driveTimes), answers), unread, coverage: true });
 }
 
 // Keeps a posting only if it is the work the student picked and somewhere they could get to.
@@ -268,11 +273,7 @@ function shortlist(list: ScoredListing[], a: Answers): ScoredListing[] {
   // Thin area: say what is nearest in the field, with its real distance, over showing nothing.
   const farther = best.length >= 5 ? [] : list.filter((c) => inField(c) && !canReach(c) && (c.d === null ? false : a.mode !== "remote" && a.how !== "none" && c.d <= 60)).slice(0, 5 - best.length);
   const kept = [...best, ...farther];
-  if (a.stage !== "hs") return mixEmployers(kept);
-  // For a high schooler, who may apply is part of how good a posting is, so it goes in the score:
-  // up when it says they can, down when it wants someone 18 or older. The list then runs by score.
-  const worth = { hs: 15, any: 5, unknown: -5, adult: -25, college: -40 };
-  return mixEmployers(kept.map((c) => ({ ...c, s: Math.max(1, Math.min(100, c.s + worth[c.openTo ?? "unknown"])) })).sort((x, y) => y.s - x.s));
+  return mixEmployers(kept);
 }
 
 // One company with nine openings should not be the whole first screen: its first two keep their
