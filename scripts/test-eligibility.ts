@@ -12,6 +12,8 @@ const YES: [string, string][] = [
   ["Intern", "High school or college students are encouraged to apply."],
   ["Intern", "You are a rising senior in high school with a love of design."],
   ["Intern", "Must be at least 16 years old."],
+  ["Student Intern I/II/III", "Minimum Education Requirements: Student Intern I: Current enrollment in a high school or an alternative vocational high-school."],
+  ["Summer Intern", "This is a great opportunity for a college student as well as rising high school seniors."],
   ["Intern", "Requirements: 16 years of age or older."],
 ];
 const NO: [string, string][] = [
@@ -31,6 +33,9 @@ const NO: [string, string][] = [
   ["Intern", "Ideal for students or emerging professionals interested in marketing."],
   ["Intern", "You will work with high school students and teachers. Candidates should love teaching."],
   ["Intern", "Internship lasts at least 16 weeks."],
+  ["Student Intern, Level IV", "Special Requirements: High school students under 18 years of age must obtain a work permit prior to employment."],
+  ["Student Intern", "Any combination equivalent to completion of high school and current enrollment in an accredited college or university."],
+  ["Student Intern", "Applicants must bring a letter. This will fulfill proof of enrollment in high school, college, or proof of graduation."],
 ];
 let bad = 0;
 for (const [want, set] of [[true, YES], [false, NO]] as const)
