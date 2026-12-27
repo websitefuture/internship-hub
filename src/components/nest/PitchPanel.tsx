@@ -157,7 +157,7 @@ export function PitchPanel(p: Props) {
                     before you write.
                   </p>
                 )}
-                <p className="small">An AI prediction, not a promise. We found no posted opening here.</p>
+                <p className="small">This is an AI&apos;s guess. They haven&apos;t posted an opening.</p>
               </>
             ) : (
               <>
@@ -185,10 +185,9 @@ export function PitchPanel(p: Props) {
         {!c.coldOutreach && p.context.hs && (
           <p className={`open ${c.openTo ?? "unknown"} open-lead`}>
             {OPEN_LABEL[c.openTo ?? "unknown"]}
-            {(c.openTo === "college" || !c.openTo || c.openTo === "unknown") && <span className="small"> The email below asks if they&apos;d consider a high schooler.</span>}
           </p>
         )}
-        {!c.coldOutreach && c.description && <p className="about">{c.description.slice(0, 700)}{c.description.length > 700 ? "..." : ""}</p>}
+        {!c.coldOutreach && c.description && <p className="about">{c.description.slice(0, 420)}{c.description.length > 420 ? "..." : ""}</p>}
         {!c.coldOutreach && c.url && (
           <p className="contacts">
             <a className="btn sm" href={c.url} target="_blank" rel="noopener noreferrer">
@@ -228,7 +227,6 @@ export function PitchPanel(p: Props) {
             {/* Open until it is filled in. Uncontrolled after that, so typing never folds it away. */}
             <details open={detailsOpen}>
               <summary>{detailsOpen ? "Add your details to finish it" : "Your details"}</summary>
-              <p className="small">Fill these in once and every email uses them. The AI never sees them.</p>
               <div className="fields">
                 {FIELDS.map(([k, label, ph]) => (
                   <label key={k}>
@@ -240,7 +238,7 @@ export function PitchPanel(p: Props) {
             </details>
             {!sent && (
               <>
-                {blanks.length > 0 && <p className="small">Fill in the highlighted parts first: {blanks.map((x) => x.slice(1, -1).toLowerCase()).join(", ")}.</p>}
+                {blanks.length > 0 && <p className="small">Fill in the highlighted parts to send it.</p>}
                 <div className="cta-row">
                   {p.canSend && (
                     <button className="btn" disabled={blanks.length > 0 || !to || sending} onClick={() => void send()}>
@@ -326,8 +324,8 @@ export function PitchPanel(p: Props) {
             )}
             {c.coldOutreach && (
               <p className="small">
-                Under 18? Check with a parent or guardian before you email or visit.
-                {p.inCalifornia && " In California you also need a work permit before you start, which you get through your school."}
+                Under 18? Check with a parent first.
+                {p.inCalifornia && " In California you also need a work permit from your school before you start."}
               </p>
             )}
           </section>

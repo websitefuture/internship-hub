@@ -136,9 +136,6 @@ function Row({ t, p }: { t: TrackItem; p: Props }) {
         )}
       </div>
       {cold && due && <FollowUp t={t} p={p} />}
-      {t.status === "sent" && !due && !t.followUpSentAt && cold && (
-        <p className="small dim">Follow up on {date((t.sentAt ?? p.now) + FOLLOW_UP_DAYS * DAY)} if you haven&apos;t heard back.</p>
-      )}
       {t.status === "yes" && (
         <p className="small">
           Nice work.{" "}
@@ -165,12 +162,12 @@ export function Tracker(p: Props) {
       <header className="app-head">
         <div>
           <h1>Tracker</h1>
-          <p>{p.items.length ? `${sent} sent, ${yes} said yes. When a place answers, tell the tracker. It helps the next student too.` : "Every email you write shows up here, with its reply."}</p>
+          <p>{p.items.length ? `${sent} sent, ${yes} said yes` : ""}</p>
         </div>
       </header>
       {p.items.length === 0 && (
         <div className="empty">
-          <p>Nothing here yet. Open a match and write your first email.</p>
+          <p>Emails you write show up here.</p>
           <button className="btn" onClick={p.onMatches}>
             Go to matches
           </button>

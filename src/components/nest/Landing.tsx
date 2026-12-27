@@ -10,8 +10,7 @@ export function Landing({ onStart, onPro }: { onStart: () => void; onPro: () => 
             Internships you can actually <em>get to.</em>
           </h1>
           <p className="lede">
-            Answer nine quick questions. You get real internships near you first, then companies in your field, each
-            with an email ready to go.
+            Nine quick questions. Real internships near you, plus companies to email.
           </p>
           <div className="cta-row">
             <button className="btn big" onClick={onStart}>
@@ -22,23 +21,22 @@ export function Landing({ onStart, onPro }: { onStart: () => void; onPro: () => 
         </div>
 
         <figure className="demo">
-          <figcaption>Example: a student who picked marketing</figcaption>
+          <figcaption>Example</figcaption>
           <ol className="trio">
             <li>
               <p className="kind">Internship</p>
               <b>Summer marketing intern</b>
-              <p>3.0 miles away</p>
-              <p className="open hs">Open to high schoolers</p>
+              <p>3.0 mi · Open to high schoolers</p>
             </li>
             <li>
               <p className="kind">Company to email</p>
               <b>An ad agency downtown</b>
-              <p>&ldquo;Do you take high school interns, or would you consider one for summer 2027?&rdquo;</p>
+              <p>&ldquo;Do you take high school interns?&rdquo;</p>
             </li>
             <li>
               <p className="kind">Small business to help</p>
               <b>A bakery on your street</b>
-              <p>&ldquo;Could I film a short Reel of your Friday cakes?&rdquo;</p>
+              <p>&ldquo;Could I film your Friday cakes?&rdquo;</p>
             </li>
           </ol>
         </figure>
@@ -50,7 +48,6 @@ export function Landing({ onStart, onPro }: { onStart: () => void; onPro: () => 
           <li>
             <div>
               <h3>Answer nine quick questions</h3>
-              <p>Where you are, how far you can go, how you get there, what you want to work on. That&apos;s the whole search.</p>
             </div>
             <div className="spec">
               <p className="spec-line">
@@ -70,7 +67,6 @@ export function Landing({ onStart, onPro }: { onStart: () => void; onPro: () => 
           <li>
             <div>
               <h3>See real internships first</h3>
-              <p>Live postings in your field, by real distance. In high school? Each one says whether it asks for college students.</p>
             </div>
             <div className="spec">
               <p className="spec-line">
@@ -78,15 +74,14 @@ export function Landing({ onStart, onPro }: { onStart: () => void; onPro: () => 
                 <b className="yes">Open to high schoolers</b>
               </p>
               <p className="spec-line">
-                <span>Brand intern</span>
-                <b className="dim">Asks for college students</b>
+                <span>College-only internship</span>
+                <b className="dim">Left out</b>
               </p>
             </div>
           </li>
           <li>
             <div>
-              <h3>Email the companies that didn&apos;t post</h3>
-              <p>AI reads the websites of companies in your field, picks out something real, and asks about an internship. It does the same for small businesses that could use one project.</p>
+              <h3>AI writes to the ones that didn&apos;t post</h3>
             </div>
             <div className="spec">
               <p className="fit good">Good chance</p>
@@ -96,7 +91,6 @@ export function Landing({ onStart, onPro }: { onStart: () => void; onPro: () => 
           <li>
             <div>
               <h3>Approve it, send it, track it</h3>
-              <p>Change anything you like. Nothing sends until you press send. Tell it who said yes, and those places move up for everyone.</p>
             </div>
             <div className="spec">
               <p className="serif red">Draft saved. Nothing sent.</p>
@@ -115,7 +109,7 @@ export function Landing({ onStart, onPro }: { onStart: () => void; onPro: () => 
           <span className="brand">
             <Pin size={20} /> Internship Nest
           </span>
-          <p>Not affiliated with any business or employer shown. Listings and businesses are pulled live and not vetted by us.</p>
+          <p>Not affiliated with the employers shown.</p>
           <nav aria-label="Legal">
             <Link href="/privacy">Privacy</Link>
             <Link href="/terms">Terms</Link>
@@ -134,7 +128,6 @@ export function Plans({ onStart, onPro }: { onStart: () => void; onPro: () => vo
     <section className="wrap plans">
       <div className="plan">
         <h2>Free</h2>
-        <p className="serif">Everything you need to start.</p>
         <ul>
           {FREE_FEATURES.map((f) => (
             <li key={f}>
@@ -148,7 +141,6 @@ export function Plans({ onStart, onPro }: { onStart: () => void; onPro: () => vo
       </div>
       <div className="plan pro">
         <h2>Nest Pro</h2>
-        <p className="serif">An AI sidekick for your entire search.</p>
         <ul>
           {PRO_FEATURES.map((f) => (
             <li key={f}>
@@ -157,7 +149,7 @@ export function Plans({ onStart, onPro }: { onStart: () => void; onPro: () => vo
           ))}
         </ul>
         <p className="price">
-          <b>Free while we test it.</b> Planned price: about $10 a month. No card asked for.
+          <b>Free while we test it.</b> About $10 a month later.
         </p>
         <button className="btn lime" onClick={onPro}>
           See Nest Pro

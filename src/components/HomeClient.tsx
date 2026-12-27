@@ -687,9 +687,10 @@ export default function HomeClient() {
         setResults([...posted, ...(partsRef.current.cold ?? [])]);
       };
       const unknown = (l: ScoredListing[]) => l.filter((c) => c.openTo === "unknown").length;
-      // About ten postings a round. Labels fill in where they stand, and the list is put in its
+      // About ten postings a round. Ones that turn out to want college students drop out, labels
+      // fill in on the rest, and the list is put in its
       // final order once at the end, so it doesn't keep moving under the student.
-      let latest: ScoredListing[] = [];
+      let latest: ScoredListing[] | null = null;
       let left = unknown(partsRef.current.posted ?? []);
       for (let round = 0; round < 4 && left > 0; round++) {
         const res = await fetch("/api/search-live", {
@@ -697,17 +698,18 @@ export default function HomeClient() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ answers: a, loc: { ...a.loc, ...placeRef.current }, read: true }),
         });
-        const list = ((await res.json()) as { results?: ScoredListing[] }).results ?? [];
+        const data = (await res.json()) as { results?: ScoredListing[]; error?: string };
         if (id !== searchRef.current) return;
-        if (!list.length) break;
+        if (data.error || !data.results) break;
+        const list = data.results;
         latest = list;
         const byId = new Map(list.map((c) => [c.id, c]));
-        show((partsRef.current.posted ?? []).map((c) => byId.get(c.id) ?? c));
+        show((partsRef.current.posted ?? []).flatMap((c) => byId.get(c.id) ?? []));
         const now = unknown(list);
         if (now >= left) break;
         left = now;
       }
-      if (latest.length) {
+      if (latest) {
         show(latest);
         keepResults(a);
       }
@@ -759,19 +761,17 @@ export default function HomeClient() {
     }
   }
 
-  const place = answers.loc?.exact ? hsCity || "you" : (answers.loc?.label ?? "you");
   // Internships keep the order the server gave them (who can apply, then match, no employer
   // twice in a row). Businesses are re-ranked here by what students have reported back.
   const ranked = useMemo(() => {
     const cold = rankWithLearning((results ?? []).filter((c) => c.coldOutreach), learned, pitches);
     return {
-      posted: (results ?? []).filter((c) => !c.coldOutreach).map((c): Ranked => ({ ...c, base: c.s, yesHere: 0, tagNote: "" })),
+      posted: (results ?? []).filter((c) => !c.coldOutreach && !(answers.stage === "hs" && c.openTo === "college")).map((c): Ranked => ({ ...c, base: c.s, yesHere: 0, tagNote: "" })),
       company: cold.filter((c) => c.kind === "company"),
       project: cold.filter((c) => c.kind === "project"),
     };
-  }, [results, learned, pitches]);
+  }, [results, learned, pitches, answers.stage]);
   const everyone = [...ranked.posted, ...ranked.company, ...(remoteOnly(answers) ? [] : ranked.project)];
-  const reports = Object.values(learned?.tags ?? {}).reduce((n, t) => n + t.total, 0);
   const items = Object.values(tracker.items);
   const due = items.filter((t) => followUpDue(t, now)).length;
 
@@ -840,7 +840,7 @@ export default function HomeClient() {
           <div className="auth-two">
             <section>
               <h2>With Google</h2>
-              <p>Your answers, matches and tracker are there on any device.</p>
+              <p>Saved on every device.</p>
               <button className="gbtn" onClick={() => signIn("google", { callbackUrl: "/?signedin=1" })}>
                 <svg width="17" height="17" viewBox="0 0 48 48" aria-hidden="true">
                   <path fill="#4285F4" d="M45 24c0-1.6-.1-2.7-.4-4H24v8h12c-.2 2-1.5 5-4.4 7l6.7 5.2C42.2 36.3 45 30.7 45 24z" />
@@ -853,7 +853,7 @@ export default function HomeClient() {
             </section>
             <section>
               <h2>Without an account</h2>
-              <p>No name or email. Everything stays in this browser.</p>
+              <p>Saved in this browser only.</p>
               <button className="btn" onClick={createProfile}>
                 Continue without an account
               </button>
@@ -870,7 +870,6 @@ export default function HomeClient() {
         <main className="wrap app searching" aria-live="polite">
           <Pin size={44} />
           <h1>Finding internships near you</h1>
-          <p>Internships first, in a few seconds. Companies to email follow right after.</p>
           <div className="scan">
             <i />
           </div>
@@ -886,9 +885,6 @@ export default function HomeClient() {
             <div>
               <h1>{currentQ.t}</h1>
               {currentQ.s && <p>{currentQ.s}</p>}
-              <p className="small">
-                {qIndex + 1} of {QUESTIONS.length}
-              </p>
             </div>
             <div>
               {currentQ.type === "loc" ? (
@@ -975,7 +971,6 @@ export default function HomeClient() {
         <Matches
           key={searchId}
           hs={answers.stage === "hs"}
-          place={place}
           field={fieldText(answers)}
           posted={ranked.posted}
           companies={ranked.company}
@@ -994,7 +989,6 @@ export default function HomeClient() {
             company: { running: batching.company, left: unread("company", ranked.company).length, size: READ_SIZE.company },
             project: { running: batching.project, left: unread("project", ranked.project).length, size: READ_SIZE.project },
           }}
-          reports={reports}
           onOpen={openListing}
           onRead={(kind) => void readMore(kind, ranked[kind])}
           onReview={reviewEmails}
@@ -1015,7 +1009,6 @@ export default function HomeClient() {
           wide={
             <div className="side-pro">
               <h2>{wide ? "Wide search is on" : "Search 10x more"}</h2>
-              <p className="small">{wide ? "The companies came from up to 2,000 places." : "Look through up to 2,000 places to email instead of 200."}</p>
               {!wide && (
                 <button className="btn sm lime" onClick={() => (tracker.pro ? void searchAgain(true) : go("pro"))}>
                   {tracker.pro ? "Run a wide search" : "See Nest Pro"}
@@ -1068,9 +1061,7 @@ export default function HomeClient() {
         <footer className="foot">
           <div className="wrap">
             <p>
-              Internships come live from Adzuna and employers&apos; own job boards. Pay, remote or in person, and who can apply are read from the
-              posting and can be wrong, so check before you apply. Businesses come from OpenStreetMap. Predictions and emails are written by AI and
-              can be wrong too, so read them before you send anything. Some distances are estimated.
+              Internships from Adzuna and employers&apos; own sites. Businesses from OpenStreetMap. Emails are written by AI, so read before you send.
             </p>
             <div className="foot-row">
               <nav aria-label="Legal">

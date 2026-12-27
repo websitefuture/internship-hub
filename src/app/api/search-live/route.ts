@@ -206,6 +206,10 @@ async function search(answers: Answers, loc: LocationAnswer, deadline: Deadline,
   const student = answers.stage === "hs" || answers.stage === "ug";
   raw = raw.filter((r) => !returningOnly(r.title) && (!student || !postgradOnly(r.title, r.description))).map((r) => ({ ...r, kind: "posted" as const, openTo: openTo(r.title, r.description, r.fullText || (r.source !== "Adzuna" && r.description.length > 800)) }));
 
+  // A high schooler never sees a posting that asks for college students (owner's rule).
+  if (answers.stage === "hs") raw = raw.filter((r) => r.openTo !== "college");
+  if (raw.length === 0) return NextResponse.json({ town: cityLabel, countryCode, results: [], coverage: true });
+
   const byDistance = raw
     .map((r) => ({ r, dist: r.lat !== null && r.lng !== null ? miles(loc.lat, loc.lng, r.lat, r.lng) : null }))
     .filter((x) => x.dist === null || x.dist <= PRELIM_RADIUS_MILES)
@@ -265,12 +269,10 @@ function shortlist(list: ScoredListing[], a: Answers): ScoredListing[] {
   const farther = best.length >= 5 ? [] : list.filter((c) => inField(c) && !canReach(c) && (c.d === null ? false : a.mode !== "remote" && a.how !== "none" && c.d <= 60)).slice(0, 5 - best.length);
   const kept = [...best, ...farther];
   if (a.stage !== "hs") return mixEmployers(kept);
-  // For a high schooler: the ones that say so first and the ones that ask for college
-  // students last. In between, having read the posting and found no college requirement counts for
-  // something, but not enough to put a far, weaker match above a near, strong one.
-  const known = (c: ScoredListing) => c.s + (c.openTo === "any" ? 10 : 0);
-  const tier = (...of: string[]) => kept.filter((c) => of.includes(c.openTo ?? "unknown")).sort((x, y) => known(y) - known(x));
-  return [tier("hs"), tier("any", "unknown"), tier("adult"), tier("college")].flatMap(mixEmployers);
+  // For a high schooler, who may apply is part of how good a posting is, so it goes in the score:
+  // up when it says they can, down when it wants someone 18 or older. The list then runs by score.
+  const worth = { hs: 15, any: 5, unknown: -5, adult: -25, college: -40 };
+  return mixEmployers(kept.map((c) => ({ ...c, s: Math.max(1, Math.min(100, c.s + worth[c.openTo ?? "unknown"])) })).sort((x, y) => y.s - x.s));
 }
 
 // One company with nine openings should not be the whole first screen: its first two keep their
