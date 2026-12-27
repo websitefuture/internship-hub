@@ -27,6 +27,9 @@ export interface LocationAnswer {
   lng: number;
   label: string;
   exact: boolean;
+  // The town and country, once known, so one search doesn't look them up over and over.
+  town?: string;
+  countryCode?: string;
 }
 
 export interface Answers {
@@ -72,6 +75,7 @@ export interface GeoResult {
   lat: number;
   lng: number;
   countryCode: string; // ISO 3166-1 alpha-2, lowercase
+  town: string; // the town it is in, even when the student typed a street address
 }
 
 // A single job/internship posting as returned by the live search API, before scoring.
@@ -97,6 +101,12 @@ export interface RawListing {
   // loaded to check (Adzuna's site occasionally blocks automated fetches), shown, not hidden,
   // but flagged so a student knows to double-check it themselves before applying.
   hsEligibility?: "confirmed" | "unverified";
+  // Which part of the results this belongs to: a posted internship, a company in the student's
+  // field to email, or a local business to pitch a small project to.
+  kind?: "posted" | "company" | "project";
+  // What the posting says about who may apply (lib/eligibility.ts).
+  openTo?: "hs" | "any" | "adult" | "college" | "unknown";
+  fullText?: boolean; // the whole posting was read, so "any" can be trusted
   // High-school-stage results only: this is a real local business with no known opening,
   // suggested as a cold-outreach target (see src/lib/localBusinesses.ts), not a job listing.
   coldOutreach?: boolean;
@@ -146,6 +156,8 @@ export interface Pitch {
   quote: string;
   quoteUrl: string;
   readSite: boolean;
+  careersUrl?: string; // their own jobs or internships page, when they have one
+  mentionsInterns?: boolean; // the word intern is on their site
   email: string; // a contact address linked on the business's own site, or ""
 }
 

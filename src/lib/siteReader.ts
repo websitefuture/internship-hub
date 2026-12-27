@@ -112,6 +112,9 @@ export interface SitePage {
   url: string;
   text: string;
   email: string;
+  // On the home page only: their own jobs page, and whether the site talks about interns.
+  careers?: string;
+  interns?: boolean;
 }
 
 // Mailboxes that are not the person who runs the place.
@@ -131,10 +134,13 @@ export async function readSite(website: string): Promise<SitePage[]> {
   if (!home) return [];
   const pages: SitePage[] = [{ url: home.url.href, text: toText(home.html).slice(0, 4_000), email: safely(() => emailIn(home.html)) }];
   const links = new Map<string, URL>();
+  let careers = "";
   for (const m of home.html.matchAll(/<a\b[^>]*href=["']([^"'#]+)["'][^>]*>([\s\S]{0,200}?)<\/a>/gi)) {
     try {
       const u = new URL(decode(m[1]), home.url);
       u.hash = "";
+      const label = m[2].replace(/<[^>]+>/g, " ");
+      if (/^https?:$/.test(u.protocol) && (/\bintern(s|ships?)?\b/i.test(label) || (!careers && /\b(careers?|jobs|join (us|our team)|work (with|for) us|we.re hiring|employment)\b/i.test(label)))) careers = u.href;
       if (u.host === home.url.host && u.pathname !== home.url.pathname && USEFUL.test(u.pathname + m[2].replace(/<[^>]+>/g, "")) && !/\.(pdf|jpe?g|png|webp)$/i.test(u.pathname)) links.set(u.href, u);
     } catch {
       // not a usable link
@@ -143,8 +149,13 @@ export async function readSite(website: string): Promise<SitePage[]> {
   // One page likely to name a contact address, and one about what they do.
   const all = [...links.values()];
   const contact = all.find((u) => /contact|about/i.test(u.pathname));
-  const picked = [contact, ...all.filter((u) => u !== contact)].filter((u) => u !== undefined).slice(0, 2);
+  const jobs = all.find((u) => u.href === careers);
+  const picked = [jobs, contact, ...all.filter((u) => u !== contact && u !== jobs)].filter((u, i, a) => u !== undefined && a.indexOf(u) === i).slice(0, 3) as URL[];
   const more = await Promise.all(picked.map((u) => fetchPage(u).catch(() => null)));
   for (const p of more) if (p) pages.push({ url: p.url.href, text: toText(p.html).slice(0, 1_800), email: safely(() => emailIn(p.html)) });
-  return pages.filter((p) => p.text.length > 80);
+  pages[0].careers = careers;
+  pages[0].interns = pages.some((p) => /\b(interns?|internships?)\b/i.test(p.text));
+  const [first, ...rest] = pages;
+  // A home page with no text is a site this can't read, unless another page came through.
+  return first.text.length > 80 || rest.some((p) => p.text.length > 80) ? [first, ...rest.filter((p) => p.text.length > 80)] : [];
 }

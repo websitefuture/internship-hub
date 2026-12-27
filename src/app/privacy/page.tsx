@@ -26,7 +26,7 @@ export default function PrivacyPage() {
       <ul>
         <li>If you use the site without an account, your answers stay in your own browser.</li>
         <li>If you sign in with Google, your answers, shortlist and tracker are saved so they are there next time.</li>
-        <li>An AI reads business websites and writes pitches. It is never given your name, school or contact details.</li>
+        <li>An AI reads company and business websites and writes emails for you to check. It is never given your name, school or contact details.</li>
         <li>We never sell your data, and we do not run advertising trackers.</li>
         <li>
           You can have everything deleted at any time. See <a href="#deletion">Deleting your data</a>.
@@ -63,7 +63,7 @@ export default function PrivacyPage() {
       <p>
         When a business is read, our server opens a few pages of its public website and sends that text to an AI model,
         along with the business’s name and type and the kind of work you asked for. Whether you are in high school or
-        not is included so the project suits you. The pitch it writes is kept so the next student does not have to
+        not is included so the email suits you. The email it writes is kept so the next student does not have to
         wait for it. Follow-ups are written from the business’s name and the project idea only. In a mock interview,
         the AI sees the answers you type, and we do not save them, so leave out anything private.
       </p>
@@ -171,13 +171,13 @@ export default function PrivacyPage() {
           messages, if you comment asking for the link.
         </li>
         <li>
-          <strong>Adzuna</strong>: the live jobs search. It receives the city name and country you are searching, not
-          your identity.
+          <strong>Adzuna</strong>: the live jobs search. It receives the city name, country, distance and kind
+          of work you are searching for, not your identity. Our server also opens some of its public job pages to check
+          who can apply. Results are shared with others searching the same thing that day.
         </li>
         <li>
           <strong>OpenStreetMap (Nominatim and Overpass)</strong>: turns your city search into coordinates, and finds
-          nearby businesses. It receives the place text or coordinates being searched. For the high-school search,
-          your own browser asks Overpass (or, when Overpass is down, Nominatim) directly for businesses in a box
+          nearby businesses. It receives the place text or coordinates being searched. Your own browser asks Overpass (or, when Overpass is down, Nominatim) directly for businesses in a box
           around your location, so that service also sees your IP address, as any website you visit does.
         </li>
         <li>
@@ -235,7 +235,7 @@ export default function PrivacyPage() {
       <h2>Where results come from</h2>
       <p>
         Job listings come from a live jobs API covering {COVERAGE_COUNTRIES.length} countries, and are not screened by
-        us. Business suggestions for high schoolers come from OpenStreetMap’s open data. Those businesses have not
+        us. Companies and small businesses to email come from OpenStreetMap’s open data. Those businesses have not
         advertised a role, have no relationship with us, and have not agreed to be contacted. Treat them as leads to
         research, not as confirmed openings.
       </p>

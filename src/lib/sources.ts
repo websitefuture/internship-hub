@@ -1,4 +1,4 @@
-import type { RawListing } from "./types";
+import type { RawListing, RoleKey } from "./types";
 import { ADZUNA_COUNTRIES, searchInternships } from "./jobs";
 import { searchBoards } from "./boards";
 import { geocodePlaces } from "./places";
@@ -119,6 +119,11 @@ export async function searchAllSources(opts: {
   lng: number;
   maxMiles: number;
   wantsRemote: boolean;
+  roles: RoleKey[];
+  roleOther?: string;
+  // How far the student will go, for the one source that can search by distance.
+  withinMiles: number;
+  readFull?: boolean;
   // The search request's shared time budget, handed down to every provider call.
   deadline?: Deadline;
 }): Promise<RawListing[]> {

@@ -8,13 +8,16 @@ import { sanitizeElements, type OverpassElement } from "@/lib/overpass";
 import { getDriveTimes } from "@/lib/routing";
 import { deadLinks } from "@/lib/linkCheck";
 import { Deadline, KEEPALIVE_MS, SEARCH_BUDGET_MS } from "@/lib/deadline";
+import { openTo, postgradOnly, returningOnly } from "@/lib/eligibility";
 import { scoreLive } from "@/lib/scoring";
-import type { Answers, DriveTime, LocationAnswer, RawListing, RoleKey } from "@/lib/types";
+import type { Answers, DriveTime, LocationAnswer, RawListing, RoleKey, ScoredListing } from "@/lib/types";
 
 const PRELIM_RADIUS_MILES = 300;
 const PRELIM_CAP = 50;
-const HS_BUSINESS_CAP = 60;
-const HS_BUSINESS_CAP_PRO = 600;
+// Companies in the student's field, then local businesses for a small project. Nest Pro gets ten
+// times as many. The two free numbers together stay under the 100 places one routing call takes.
+const CAPS = { company: 60, project: 30 };
+const PRO_TIMES = 10;
 
 const isContactable = (r: RawListing) => Boolean(r.websiteUrl || r.phone || r.contactEmail);
 
@@ -25,7 +28,7 @@ export async function POST(req: Request) {
   // route always answers for itself, with whatever it managed to find, before then.
   const deadline = new Deadline(SEARCH_BUDGET_MS);
   const body = await req.json();
-  const { answers, loc, osm, pro, cold } = body as { answers: Answers; loc: LocationAnswer; osm?: unknown; pro?: boolean; cold?: boolean };
+  const { answers, loc, osm, pro, cold, read } = body as { read?: boolean; answers: Answers; loc: LocationAnswer; osm?: unknown; pro?: boolean; cold?: boolean };
 
   if (!loc || typeof loc.lat !== "number" || typeof loc.lng !== "number") {
     return NextResponse.json({ error: "Missing location" }, { status: 400 });
@@ -34,7 +37,7 @@ export async function POST(req: Request) {
   // High-school searches: the business records the student's browser fetched from Overpass
   // (see lib/overpass.ts). Untrusted, so sanitized; absent when the browser's query failed.
   const elements = sanitizeElements(osm);
-  return streamWithKeepAlive(search(answers, loc, deadline, elements, pro === true, cold === true));
+  return streamWithKeepAlive(search(answers, loc, deadline, elements, pro === true, cold === true, read === true));
 }
 
 // Sends the search result as JSON once it is ready, with a single space before it every
@@ -77,13 +80,17 @@ function streamWithKeepAlive(work: Promise<Response>): Response {
   });
 }
 
-async function search(answers: Answers, loc: LocationAnswer, deadline: Deadline, elements: OverpassElement[] = [], pro = false, cold = false): Promise<Response> {
+async function search(answers: Answers, loc: LocationAnswer, deadline: Deadline, elements: OverpassElement[] = [], pro = false, cold = false, read = false): Promise<Response> {
   // Reverse-geocode server-side so we always search with a real place name
   // "your current location" (the label from the browser geolocation path) would
   // otherwise be sent straight to the jobs API as junk search text.
   let countryCode = "";
   let cityLabel = loc.label;
-  try {
+  const known = typeof loc.countryCode === "string" && /^[a-z]{2}$/.test(loc.countryCode) && typeof loc.town === "string" && loc.town.length < 90;
+  if (known) {
+    countryCode = loc.countryCode!;
+    cityLabel = loc.town!;
+  } else try {
     const rev = await reverseGeocode(loc.lat, loc.lng, deadline);
     countryCode = rev.countryCode;
     cityLabel = rev.label;
@@ -91,13 +98,10 @@ async function search(answers: Answers, loc: LocationAnswer, deadline: Deadline,
     return NextResponse.json({ results: [], coverage: false });
   }
 
-  // High schoolers: formal "internship" postings open to them are essentially nonexistent
-  // on the jobs-search API this app otherwise uses (confirmed directly: searching "intern"
-  // returns thousands of college/grad-targeted programs; "high school intern" returns
-  // almost nothing real). So instead of searching job postings, this finds real nearby
-  // businesses (via OpenStreetMap) that fit the student's interests and drafts a cold-pitch
-  // email, every result here is a suggested outreach target, never a confirmed opening.
-  if (answers.stage === "hs" || cold) {
+  // The browser asks twice, side by side: once for posted internships, and once (`cold`) for
+  // companies and local businesses to write to. Neither waits for the other or can fail it.
+  // A business here is a place to email, never a confirmed opening.
+  if (cold) {
     const radiusMiles = radiusMilesForAnswers(answers.max);
     const roles: RoleKey[] = (answers.role || []).filter((r): r is RoleKey => r !== "other");
 
@@ -120,7 +124,8 @@ async function search(answers: Answers, loc: LocationAnswer, deadline: Deadline,
 
     // Five branches of one coffee chain are one answer, not five: only the nearest is kept.
     const chains = new Set<string>();
-    const capped = raw
+    const room = { company: CAPS.company * (pro ? PRO_TIMES : 1), project: CAPS.project * (pro ? PRO_TIMES : 1) };
+    const nearest = raw
       .map((r) => ({ r, dist: miles(loc.lat, loc.lng, r.lat!, r.lng!) }))
       .sort((a, b) => a.dist - b.dist)
       .filter(({ r }) => {
@@ -128,12 +133,14 @@ async function search(answers: Answers, loc: LocationAnswer, deadline: Deadline,
         const name = r.company.toLowerCase();
         return !chains.has(name) && Boolean(chains.add(name));
       })
-      .slice(0, pro ? HS_BUSINESS_CAP_PRO : HS_BUSINESS_CAP)
-      .map((x) => x.r);
+      .map((x) => x.r)
+      .filter((r) => room[r.kind === "company" ? "company" : "project"]-- > 0);
 
     // The nearest ones get real drive times and a website check. The rest of a wide search use an
     // estimated distance, because the free routing service takes about 100 places at a time.
-    const near = capped.slice(0, HS_BUSINESS_CAP);
+    const first = (kind: string, n: number) => nearest.filter((r) => r.kind === kind).slice(0, n);
+    const near = [...first("company", CAPS.company), ...first("project", CAPS.project)];
+    const capped = [...near, ...nearest.filter((r) => !near.includes(r))];
 
     // Drive times and the website check run side by side, each within the request's budget.
     const [driveResult, dead] = await Promise.all([
@@ -178,7 +185,11 @@ async function search(answers: Answers, loc: LocationAnswer, deadline: Deadline,
       // maximum. Distance is scored, not gated, so cutting the employer boards tighter than
       // every other source would hide listings purely for coming from a board.
       maxMiles: PRELIM_RADIUS_MILES,
-      wantsRemote: answers.mode === "remote",
+      wantsRemote: answers.mode === "remote" || answers.how === "none",
+      roles: (answers.role || []).filter((r): r is RoleKey => r !== "other"),
+      roleOther: (answers.role || []).includes("other") ? answers.roleOther : undefined,
+      withinMiles: radiusMilesForAnswers(answers.max),
+      readFull: read,
       deadline,
     });
   } catch {
@@ -190,6 +201,10 @@ async function search(answers: Answers, loc: LocationAnswer, deadline: Deadline,
     // genuinely empty search, which the results screen words differently.
     return NextResponse.json({ results: [], coverage: ADZUNA_COUNTRIES.has(countryCode) });
   }
+
+  // Read who each one is for, and drop what no undergraduate or younger student can take.
+  const student = answers.stage === "hs" || answers.stage === "ug";
+  raw = raw.filter((r) => !returningOnly(r.title) && (!student || !postgradOnly(r.title, r.description))).map((r) => ({ ...r, kind: "posted" as const, openTo: openTo(r.title, r.description, r.fullText || (r.source !== "Adzuna" && r.description.length > 800)) }));
 
   const byDistance = raw
     .map((r) => ({ r, dist: r.lat !== null && r.lng !== null ? miles(loc.lat, loc.lng, r.lat, r.lng) : null }))
@@ -235,6 +250,40 @@ async function search(answers: Answers, loc: LocationAnswer, deadline: Deadline,
     // scoreLive falls back to a straight-line estimate per listing
   }
 
-  const scored = scoreLive(answers, { lat: loc.lat, lng: loc.lng }, listings, driveTimes);
-  return NextResponse.json({ results: scored, coverage: true });
+  return NextResponse.json({ town: cityLabel, countryCode, results: shortlist(scoreLive(answers, { lat: loc.lat, lng: loc.lng }, listings, driveTimes), answers), coverage: true });
+}
+
+// Keeps a posting only if it is the work the student picked and somewhere they could get to.
+// Eight on-target internships beat fifty that are mostly something else.
+function shortlist(list: ScoredListing[], a: Answers): ScoredListing[] {
+  const remoteOk = a.mode !== "onsite";
+  const reach = radiusMilesForAnswers(a.max) * 1.5;
+  const canReach = (c: ScoredListing) => (c.d === null ? remoteOk && c.remoteGuess !== "onsite" : a.mode !== "remote" && a.how !== "none" && c.d <= reach);
+  const inField = (c: ScoredListing) => c.parts["Role fit"] >= 0.8;
+  const best = list.filter((c) => inField(c) && canReach(c));
+  // Thin area: say what is nearest in the field, with its real distance, over showing nothing.
+  const farther = best.length >= 5 ? [] : list.filter((c) => inField(c) && !canReach(c) && (c.d === null ? false : a.mode !== "remote" && a.how !== "none" && c.d <= 60)).slice(0, 5 - best.length);
+  const kept = [...best, ...farther];
+  if (a.stage !== "hs") return mixEmployers(kept);
+  // For a high schooler: the ones that say so first and the ones that ask for college
+  // students last. In between, having read the posting and found no college requirement counts for
+  // something, but not enough to put a far, weaker match above a near, strong one.
+  const known = (c: ScoredListing) => c.s + (c.openTo === "any" ? 10 : 0);
+  const tier = (...of: string[]) => kept.filter((c) => of.includes(c.openTo ?? "unknown")).sort((x, y) => known(y) - known(x));
+  return [tier("hs"), tier("any", "unknown"), tier("adult"), tier("college")].flatMap(mixEmployers);
+}
+
+// One company with nine openings should not be the whole first screen: its first two keep their
+// place and the rest follow everyone else.
+function mixEmployers(list: ScoredListing[]): ScoredListing[] {
+  const count = new Map<string, number>();
+  const later: ScoredListing[] = [];
+  const first = list.filter((c) => {
+    const who = c.company.toLowerCase().replace(/\b(inc|llc|corp|corporation|co|ltd)\b|[^a-z0-9]/g, "");
+    const n = (count.get(who) ?? 0) + 1;
+    count.set(who, n);
+    if (n > 2) later.push(c);
+    return n <= 2;
+  });
+  return [...first, ...later];
 }

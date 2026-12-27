@@ -18,7 +18,7 @@ export const aiErrorText = (e: unknown): string =>
       : "The AI didn't answer just then. Try again in a moment.";
 
 export const fetchPitch = (c: ScoredListing, interests: string[], college: boolean, needSite = false) =>
-  post<{ pitch: Pitch | null }>("/api/pitch", { id: c.id, company: c.company, category: c.category, websiteUrl: c.websiteUrl ?? "", interests, college, needSite }).then((r) => r.pitch);
+  post<{ pitch: Pitch | null }>("/api/pitch", { id: c.id, company: c.company, category: c.category, websiteUrl: c.websiteUrl ?? "", interests, college, kind: c.kind === "company" ? "company" : "project", needSite }).then((r) => r.pitch);
 
 export const sendEmail = (to: string, subject: string, body: string) => post<{ ok: boolean }>("/api/send", { to, subject, body });
 

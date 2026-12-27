@@ -1,7 +1,7 @@
 import { miles } from "./geo";
 import type { RawListing, RoleKey } from "./types";
 import { budgetFor, BudgetSpentError, MIN_CALL_MS, SAFETY_MARGIN_MS, type Deadline } from "./deadline";
-import { buildQuery, filtersForRoles, OVERPASS_MAIN, OVERPASS_MIRROR, postOverpass, searchNominatim, type OverpassElement, type OverpassTags } from "./overpass";
+import { buildQuery, filterGroups, leadKind, OVERPASS_MAIN, OVERPASS_MIRROR, postOverpass, searchNominatim, type OverpassElement, type OverpassTags } from "./overpass";
 
 // High-schooler internships essentially don't exist as formal job postings (confirmed by
 // direct testing against the jobs-search API this app otherwise uses: searching "intern"
@@ -55,6 +55,20 @@ const NOUN_PHRASES: Record<string, string> = {
   "office=advertising_agency": "advertising agency",
   "office=newspaper": "newspaper",
   "office=publisher": "publishing company",
+  "office=advertising": "advertising agency",
+  "office=public_relations": "PR agency",
+  "office=media": "media company",
+  "office=graphic_design": "graphic design studio",
+  "office=web_design": "web design studio",
+  "office=design": "design studio",
+  "office=communication": "communications agency",
+  "office=broadcaster": "broadcaster",
+  "office=ngo": "nonprofit",
+  "office=charity": "charity",
+  "office=foundation": "foundation",
+  "office=association": "association",
+  "office=lawyer": "law office",
+  "office=accountant": "accounting firm",
   "office=architect": "architecture firm",
   "office=research": "research firm",
   "office=company": "company",
@@ -102,7 +116,7 @@ const NOUN_PHRASES: Record<string, string> = {
 };
 
 function primaryTag(tags: OverpassTags): { key: string; value: string } | null {
-  for (const key of ["shop", "office", "craft", "healthcare", "amenity", "tourism"]) {
+  for (const key of ["shop", "office", "craft", "healthcare", "amenity", "tourism", "leisure"]) {
     const v = tags[key];
     if (v && v !== "yes") return { key, value: v };
   }
@@ -119,7 +133,7 @@ function titleCase(value: string): string {
 function categoryLabel(tags: OverpassTags): string {
   const tag = primaryTag(tags);
   if (!tag) return "Local business";
-  if (tag.key === "office" && tag.value === "it") return "IT";
+  if (tag.key === "office" && NOUN_PHRASES[`office=${tag.value}`]) return titleCase(NOUN_PHRASES[`office=${tag.value}`]);
   return titleCase(tag.value);
 }
 
@@ -183,7 +197,8 @@ export async function fetchLocalBusinesses(opts: {
   // present, the server does not query Overpass at all. Already sanitized by the route.
   elements?: OverpassElement[];
 }): Promise<RawListing[]> {
-  const uniqueFilters = filtersForRoles(opts.roles);
+  const groups = filterGroups(opts.roles, opts.roleOther);
+  const uniqueFilters = groups.flat();
   // "Something else" has no OSM tag of its own, the search still falls back to the
   // fixed-category filters above, but the free text is worked into the label so the
   // generated description honestly reflects what the student actually typed.
@@ -198,7 +213,7 @@ export async function fetchLocalBusinesses(opts: {
     // late retry can come out shorter, which is the point of the budget.
     return queryOverpass(
       tierTimeoutMs,
-      (ms) => buildQuery(opts.lat, opts.lng, radiusMiles, uniqueFilters, ms),
+      (ms) => buildQuery(opts.lat, opts.lng, radiusMiles, groups, ms),
       (ms) => {
         const capped = budgetFor(ms, opts.deadline);
         if (!opts.deadline) return capped;
@@ -314,6 +329,7 @@ export async function fetchLocalBusinesses(opts: {
       unpaidMentioned: false,
       contactEmail: tags.email || tags["contact:email"] || null,
       coldOutreach: true,
+      kind: leadKind(opts.roles, opts.roleOther ?? "", tags),
       websiteUrl: withScheme(tags.website || tags["contact:website"]),
       phone: tags.phone || tags["contact:phone"] || null,
       matchTag: tag?.value ?? null,

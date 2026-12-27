@@ -32241,3 +32241,38 @@ export function lookupPlace(raw: string): LatLng | null {
   // "Toronto, Canada", "London, England", or a bare city name: the city alone identifies it.
   return world.get(city) ?? null;
 }
+
+// The same table read the other way, for when the live place search is down: US towns whose name
+// starts with what was typed, and the town nearest a point.
+export interface UsPlace extends LatLng {
+  label: string;
+}
+const STATE_NAME = Object.fromEntries(
+  Object.entries(STATE_ABBR)
+    .filter(([name]) => name.length > 3)
+    .map(([name, ab]) => [ab, name.replace(/\b(?!of\b)[a-z]/g, (x) => x.toUpperCase())]),
+);
+let list: (UsPlace & { city: string; st: string })[] | null = null;
+function places() {
+  list ??= US_RAW.split("\n").flatMap((line) => {
+    const [city, st, lat, lng] = line.split("\t");
+    const state = STATE_NAME[(st ?? "").toLowerCase()];
+    return lng && state ? [{ city: city.toLowerCase(), st: st.toLowerCase(), label: `${city}, ${state}`, lat: +lat, lng: +lng }] : [];
+  });
+  return list;
+}
+
+export function suggestPlaces(query: string): UsPlace[] {
+  const [city = "", region = ""] = query.toLowerCase().split(",").map((x) => x.trim().replace(/[.]/g, ""));
+  if (city.length < 2) return [];
+  return places()
+    .filter((p) => p.city.startsWith(city) && (!region || p.st === region || STATE_NAME[p.st].toLowerCase().startsWith(region)))
+    .sort((a, b) => Number(b.city === city) - Number(a.city === city) || a.city.length - b.city.length)
+    .slice(0, 8);
+}
+
+export function nearestPlace(lat: number, lng: number): UsPlace | null {
+  const far = (p: LatLng) => Math.hypot(p.lat - lat, (p.lng - lng) * Math.cos((lat * Math.PI) / 180));
+  const best = places().reduce((a, b) => (far(b) < far(a) ? b : a));
+  return far(best) < 0.2 ? best : null; // about 14 miles
+}

@@ -165,12 +165,12 @@ export function Tracker(p: Props) {
       <header className="app-head">
         <div>
           <h1>Tracker</h1>
-          <p>{p.items.length ? `${sent} sent, ${yes} said yes. When a place answers, tell the tracker. It helps the next student too.` : "Every pitch you write shows up here, with its reply."}</p>
+          <p>{p.items.length ? `${sent} sent, ${yes} said yes. When a place answers, tell the tracker. It helps the next student too.` : "Every email you write shows up here, with its reply."}</p>
         </div>
       </header>
       {p.items.length === 0 && (
         <div className="empty">
-          <p>Nothing here yet. Open a business and write your first pitch.</p>
+          <p>Nothing here yet. Open a match and write your first email.</p>
           <button className="btn" onClick={p.onMatches}>
             Go to matches
           </button>

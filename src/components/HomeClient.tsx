@@ -6,17 +6,16 @@ import { signIn, signOut, useSession } from "next-auth/react";
 import type { DialPoint } from "@/components/Dial";
 import { Pin } from "@/components/nest/Brand";
 import { Landing } from "@/components/nest/Landing";
-import { Matches } from "@/components/nest/Matches";
+import { Matches, type LeadKind, type PartState } from "@/components/nest/Matches";
 import { PitchPanel } from "@/components/nest/PitchPanel";
 import { Practice } from "@/components/nest/Practice";
 import { Pro } from "@/components/nest/Pro";
-import { Scout, SCOUT_BATCH } from "@/components/nest/Scout";
 import { followUpDue, Tracker } from "@/components/nest/Tracker";
 import { aiErrorText, fetchLearned, fetchPitch, forgetReplies, reportReply } from "@/lib/clientApi";
-import { NO_DETAILS, type Details } from "@/lib/email";
+import { NO_DETAILS, type Details, type EmailContext } from "@/lib/email";
 import { GMAIL_SCOPE, GMAIL_SEND } from "@/lib/flags";
 import { bearing } from "@/lib/geo";
-import { rankWithLearning } from "@/lib/learning";
+import { rankWithLearning, type Ranked } from "@/lib/learning";
 import { QUESTIONS } from "@/lib/questions";
 import { radiusMilesForAnswers, SCAN_FREE, SCAN_PRO, searchOsmFromBrowser, slimElements, type OverpassElement } from "@/lib/overpass";
 import { load, save } from "@/lib/storage";
@@ -25,16 +24,13 @@ import type { Answers, GeoResult, Learned, LocationAnswer, Pitch, Question, Repl
 type View = "landing" | "auth" | "q" | "res" | "track" | "practice" | "pro";
 type TrackerState = { items: Record<string, TrackItem>; pro: boolean };
 const EMPTY_TRACKER: TrackerState = { items: {}, pro: false };
-// The AI scout's last run: the work the student asked for and the businesses it read, in order.
-type ScoutState = { role: string; ids: string[] };
-const NO_SCOUT: ScoutState = { role: "", ids: [] };
+// How many websites the AI reads by itself after a search, and per press of "Read more".
+const READ_SIZE: Record<LeadKind, number> = { company: 4, project: 2 };
+type Found = Record<"posted" | "cold", PartState>;
+const DONE: Found = { posted: "done", cold: "done" };
 
-const roleLabels = (a: Answers): string[] => {
-  const labels = new Map(QUESTIONS.find((q) => q.k === "role")!.o!.map(([v, l]) => [v, l]));
-  return (a.role ?? []).map((r) => (r === "other" ? (a.roleOther ?? "").trim() : (labels.get(r) ?? r))).filter(Boolean);
-};
-// What the scout looks for first: the student's own words if they gave any, else their first pick.
-const FIRST_ROLE: Partial<Record<RoleKey, string>> = {
+// What a small business could use from someone with each interest.
+const HELP: Record<RoleKey, string> = {
   marketing: "run their Instagram",
   ops: "help run the business day to day",
   eng: "fix up their website",
@@ -45,17 +41,40 @@ const FIRST_ROLE: Partial<Record<RoleKey, string>> = {
   hospitality: "help with food and events",
   retail: "help customers",
 };
-const roleLabel = (a: Answers): string => {
-  const own = (a.role ?? []).includes("other") ? (a.roleOther ?? "").trim() : "";
-  return own ? `help with ${own}`.slice(0, 60) : (FIRST_ROLE[(a.role ?? [])[0] as RoleKey] ?? "run their Instagram");
+// The same interests as they read in a sentence: "openings in marketing", "learn marketing".
+const FIELD: Record<RoleKey, string> = {
+  marketing: "marketing",
+  ops: "business operations",
+  eng: "tech and engineering",
+  design: "design",
+  data: "data and research",
+  trades: "hands-on trades",
+  healthcare: "healthcare",
+  hospitality: "food and hospitality",
+  retail: "retail",
 };
+const perRole = (a: Answers, words: Record<RoleKey, string>, own: (x: string) => string): string[] =>
+  (a.role ?? []).map((r) => (r === "other" ? ((a.roleOther ?? "").trim() ? own((a.roleOther ?? "").trim()) : "") : words[r])).filter(Boolean);
+const fieldText = (a: Answers): string => {
+  const f = perRole(a, FIELD, (x) => x.toLowerCase());
+  return f.length > 2 ? "the fields you picked" : f.join(" and ") || "your field";
+};
+const remoteOnly = (a: Answers) => a.mode === "remote" || a.how === "none";
+const WHEN: Record<string, string> = { sum27: "for summer 2027", school: "during the school year", asap: "soon", flex: "" };
+const emailContext = (a: Answers): EmailContext => ({
+  hs: a.stage === "hs",
+  field: perRole(a, FIELD, (x) => x.toLowerCase()).slice(0, 2).join(" and ") || "this work",
+  when: [remoteOnly(a) ? "working remotely" : "", WHEN[a.when ?? "flex"] ?? ""].filter(Boolean).join(" "),
+});
+// Lists saved before results came in three kinds can't be shown properly, so they are run again.
+const current = (list: ScoredListing[] | null | undefined): list is ScoredListing[] => Boolean(list?.length && list.every((c) => c.kind));
 
 const GUEST: UserProfile = { name: "Guest", email: "" };
 
 function csvDownload(res: ScoredListing[]) {
-  const rows: (string | number)[][] = [["Rank", "Title", "Company", "Miles", "Location", "Score", "Listing"]];
-  res.slice(0, 50).forEach((c, i) => {
-    rows.push([i + 1, c.title, c.company, c.d === null ? "Remote" : Math.round(c.d), c.locationLabel, c.s, c.url || ""]);
+  const rows: (string | number)[][] = [["Rank", "Kind", "Title", "Company", "Miles", "Location", "Score", "Link"]];
+  res.slice(0, 150).forEach((c, i) => {
+    rows.push([i + 1, c.kind === "posted" ? "Internship" : c.kind === "company" ? "Company to email" : "Small business", c.kind === "posted" ? c.title : "", c.company, c.d === null ? "Remote" : Math.round(c.d), c.locationLabel, c.s, c.url || c.websiteUrl || ""]);
   });
   const csv = rows.map((r) => r.map((x) => `"${String(x).replace(/"/g, '""')}"`).join(",")).join("\n");
   const blob = new Blob([csv], { type: "text/csv" });
@@ -103,13 +122,16 @@ export default function HomeClient() {
   const [qHint, setQHint] = useState("");
   const [results, setResults] = useState<ScoredListing[] | null>(null);
   const [coverage, setCoverage] = useState(true);
-  const [hsRadiusMiles, setHsRadiusMiles] = useState(0);
-  // True when the search itself could not run, as opposed to running and finding nothing.
-  const [searchFailed, setSearchFailed] = useState(false);
+  // The two halves of a search run side by side and arrive on their own.
+  const [found, setFound] = useState<Found>(DONE);
+  const placeRef = useRef<{ town?: string; countryCode?: string }>({});
+  const [checking, setChecking] = useState(false);
+  const [searchId, setSearchId] = useState(0);
+  const searchRef = useRef(0);
+  const partsRef = useRef<Record<"posted" | "cold", ScoredListing[] | null>>({ posted: null, cold: null });
   // runSearch is declared further down the component, and the post-sign-in effect above needs
   // to start it. Held in a ref, refreshed in an effect rather than during render, because
   // writing a ref while rendering is exactly the mistake React warns about.
-  const runScoutRef = useRef<((role: string, list: ScoredListing[]) => Promise<void>) | null>(null);
   const runSearchRef = useRef<((a: Answers, u: UserProfile) => Promise<void>) | null>(null);
   const [hsCity, setHsCity] = useState("");
   const [openFor, setOpenFor] = useState<ScoredListing | null>(null);
@@ -121,8 +143,10 @@ export default function HomeClient() {
   const [learned, setLearned] = useState<Learned | null>(null);
   const [tracker, setTracker] = useState<TrackerState>(EMPTY_TRACKER);
   const [details, setDetails] = useState<Details>(NO_DETAILS);
-  const [scout, setScout] = useState<ScoutState>(NO_SCOUT);
-  const [scouting, setScouting] = useState(false);
+  // Businesses whose websites the AI has read, or is reading, for this search.
+  const [readIds, setReadIds] = useState<string[]>([]);
+  const readIdsRef = useRef<string[]>([]);
+  const [batching, setBatching] = useState<Record<LeadKind, boolean>>({ company: false, project: false });
   // The emails being reviewed one after another, when the student pressed "Review emails".
   const [queue, setQueue] = useState<string[]>([]);
   // Set on the way back from connecting Gmail, to return to the email being approved.
@@ -132,7 +156,6 @@ export default function HomeClient() {
   const [locMsg, setLocMsg] = useState<{ text: string; err?: boolean } | null>(null);
   const [geoBusy, setGeoBusy] = useState(false);
   const [computing, setComputing] = useState(false);
-  const [progressMsg, setProgressMsg] = useState("");
   const [citySearch, setCitySearch] = useState("");
   const [cityResults, setCityResults] = useState<GeoResult[]>([]);
   const [cityLoading, setCityLoading] = useState(false);
@@ -252,13 +275,11 @@ export default function HomeClient() {
           if (data.answers) setAnswers(data.answers);
           // Restore straight to the shortlist instead of making a returning user click
           // through all nine questions again just to see the answers they already gave.
-          if (data.results && data.results.length) {
+          if (current(data.results)) {
             setResults(data.results);
+            partsRef.current = { posted: data.results.filter((c) => c.kind === "posted"), cold: data.results.filter((c) => c.kind !== "posted") };
             setCoverage(true);
-            if (data.results[0].coldOutreach && data.answers?.loc) {
-              setHsRadiusMiles(radiusMilesForAnswers(data.answers.max));
-              setHsCity(data.answers.loc.label);
-            }
+            if (data.answers?.loc) setHsCity(data.answers.loc.label);
             // The only navigation left here: a returning account goes to the shortlist it
             // already has rather than answering all nine questions again.
             go("res");
@@ -293,14 +314,14 @@ export default function HomeClient() {
         if (p) setUser(a?.loc ? { ...p, lat: a.loc.lat, lng: a.loc.lng } : p);
         if (a) setAnswers(a);
         const r = load<ScoredListing[]>("results");
-        if (r && r.length && a?.loc) {
+        if (current(r) && a?.loc) {
           setResults(r);
+          partsRef.current = { posted: r.filter((c) => c.kind === "posted"), cold: r.filter((c) => c.kind !== "posted") };
           setCoverage(true);
-          if (r[0].coldOutreach) {
-            setHsRadiusMiles(radiusMilesForAnswers(a.max));
-            setHsCity(a.loc.label);
-          }
+          setHsCity(a.loc.label);
           go("res");
+        } else if (r?.length && a?.loc && p && allAnswered(a)) {
+          void runSearchRef.current?.(a, p);
         }
       });
     }
@@ -336,8 +357,10 @@ export default function HomeClient() {
     setPitches({});
     setTracker(EMPTY_TRACKER);
     setDetails(NO_DETAILS);
-    setScout(NO_SCOUT);
-    for (const k of ["profile", "answers", "results", "pitches", "scout", "tracker", "details"]) save(k, null);
+    searchRef.current++;
+    setComputing(false);
+    markRead([]);
+    for (const k of ["profile", "answers", "results", "pitches", "scout", "read", "tracker", "details"]) save(k, null);
     authHandledRef.current = null;
     go("landing");
   }
@@ -361,7 +384,7 @@ export default function HomeClient() {
       if (t?.items) setTracker((cur) => ({ items: { ...t.items, ...cur.items }, pro: t.pro || cur.pro }));
       setDetails({ ...NO_DETAILS, ...(load<Details>("details") ?? {}) });
       setPitches((cur) => ({ ...(load<Record<string, Pitch>>("pitches") ?? {}), ...cur }));
-      setScout((cur) => (cur.ids.length ? cur : (load<ScoutState>("scout") ?? NO_SCOUT)));
+      if (!readIdsRef.current.length) setReadIds((readIdsRef.current = load<string[]>("read") ?? []));
       restoredRef.current = true;
     });
   }, []);
@@ -378,17 +401,16 @@ export default function HomeClient() {
     if (restoredRef.current) save("pitches", pitches);
   }, [pitches]);
 
-  const interests = roleLabels(answers);
 
   const autoReadRef = useRef<Set<string>>(new Set());
-  // Resolves to false only when the scout asked for a readable website and there was none.
-  async function readBusiness(c: ScoredListing, role?: string, needSite = false): Promise<boolean> {
+  // Resolves to false only when a readable website was asked for and there was none.
+  async function readBusiness(c: ScoredListing, needSite = false, a: Answers = answers): Promise<boolean> {
     if (autoReadRef.current.has(c.id)) return true;
     autoReadRef.current.add(c.id);
     setReading((r) => ({ ...r, [c.id]: true }));
     setPitchError((e) => ({ ...e, [c.id]: "" }));
     try {
-      const pitch = await fetchPitch(c, role ? [role] : scout.role ? [scout.role] : interests, answers.stage !== "hs", needSite);
+      const pitch = await fetchPitch(c, c.kind === "company" ? perRole(a, FIELD, (x) => x) : perRole(a, HELP, (x) => `help with ${x}`).slice(0, 2), a.stage !== "hs", needSite);
       if (!pitch) {
         autoReadRef.current.delete(c.id);
         return false;
@@ -397,6 +419,7 @@ export default function HomeClient() {
     } catch (e) {
       autoReadRef.current.delete(c.id);
       setPitchError((x) => ({ ...x, [c.id]: aiErrorText(e) }));
+      throw e;
     } finally {
       setReading((r) => ({ ...r, [c.id]: false }));
     }
@@ -432,50 +455,48 @@ export default function HomeClient() {
         .catch(() => {});
     }
   }
-  // Reads the next few businesses for one kind of work, two at a time so results appear steadily.
-  async function runScout(role: string, list: ScoredListing[] = ranked, fresh = false) {
-    if (scouting) return;
-    const same = !fresh && role.toLowerCase() === scout.role.toLowerCase();
-    const seen = new Set(same ? scout.ids : []);
-    const pool = scoutable(list).filter((c) => !seen.has(c.id));
-    const next = pool.slice(0, SCOUT_BATCH);
+  function markRead(ids: string[]) {
+    readIdsRef.current = ids;
+    setReadIds(ids);
+    save("read", ids);
+  }
+  // Worth reading: has a website, is not a chain, and has not been emailed already.
+  const unread = (kind: LeadKind, list: ScoredListing[]) =>
+    list.filter((c) => c.kind === kind && c.websiteUrl && !c.chain && !readIdsRef.current.includes(c.id) && (tracker.items[c.id]?.status ?? "draft") === "draft");
+  // Reads the next few websites and writes an email for each, two at a time so they appear steadily.
+  async function readMore(kind: LeadKind, list: ScoredListing[], a: Answers = answers) {
+    const run = searchRef.current;
+    const pool = unread(kind, list);
+    const waiting = pool.slice(0, READ_SIZE[kind]);
     // Some websites refuse to be read. Those are swapped for the next place on the list, because
     // an email that can't mention anything real about a business isn't worth sending.
-    const spare = pool.slice(SCOUT_BATCH, SCOUT_BATCH * 3);
-    if (!next.length) return;
-    let ids = [...seen, ...next.map((c) => c.id)];
-    const keep = () => {
-      setScout({ role, ids });
-      save("scout", { role, ids });
-    };
-    setScouting(true);
-    keep();
-    // A different kind of work needs a different pitch, unless the student already edited one.
-    if (!same) {
-      setPitches((p) => Object.fromEntries(Object.entries(p).filter(([id]) => !pool.some((c) => c.id === id))));
-      for (const c of pool) autoReadRef.current.delete(c.id);
-    }
-    const waiting = [...next];
+    const spare = pool.slice(READ_SIZE[kind], READ_SIZE[kind] * 3);
+    if (!waiting.length) return;
+    setBatching((b) => ({ ...b, [kind]: true }));
+    markRead([...readIdsRef.current, ...waiting.map((c) => c.id)]);
     const worker = async () => {
-      for (let c = waiting.shift(); c; c = waiting.shift()) {
+      for (let c = waiting.shift(); c && run === searchRef.current; c = waiting.shift()) {
         const id = c.id;
-        if (await readBusiness(c, role, true)) continue;
+        try {
+          if ((await readBusiness(c, true, a)) || run !== searchRef.current) continue;
+        } catch {
+          // The AI is out of its free allowance or down. Stop, and leave the rest to be read later.
+          if (run !== searchRef.current) return;
+          const left = new Set([id, ...waiting.splice(0).map((x) => x.id)]);
+          markRead(readIdsRef.current.filter((x) => !left.has(x)));
+          return;
+        }
         const swap = spare.shift();
-        ids = ids.flatMap((x) => (x === id ? (swap ? [swap.id] : []) : [x]));
+        markRead(readIdsRef.current.flatMap((x) => (x === id ? (swap ? [swap.id] : []) : [x])));
         if (swap) waiting.push(swap);
-        keep();
       }
     };
     await Promise.all([worker(), worker()]);
-    setScouting(false);
-  }
-  // Worth reading: has a website, is not a chain, and has not been emailed already.
-  function scoutable(list: ScoredListing[]) {
-    return list.filter((c) => c.coldOutreach && c.websiteUrl && !c.chain && (!tracker.items[c.id] || tracker.items[c.id].status === "draft"));
+    if (run === searchRef.current) setBatching((b) => ({ ...b, [kind]: false }));
   }
   function nextInQueue(after: string) {
     const rest = queue.slice(queue.indexOf(after) + 1);
-    const c = ranked.find((x) => x.id === rest[0]);
+    const c = everyone.find((x) => x.id === rest[0]);
     if (c) openListing(c);
     else setQueue([]);
     return Boolean(c);
@@ -486,12 +507,9 @@ export default function HomeClient() {
 
   function openListing(c: ScoredListing) {
     setOpenFor(c);
-    if (c.coldOutreach && !pitches[c.id]) void readBusiness(c);
+    if (c.coldOutreach && !pitches[c.id]) readBusiness(c).catch(() => {});
   }
 
-  // Whether the list on screen is businesses to pitch, as opposed to posted listings. Always the
-  // case for high schoolers; anyone else can switch to it.
-  const isCold = results?.length ? Boolean(results[0].coldOutreach) : answers.stage === "hs";
   const currentQ = QUESTIONS[qIndex];
 
   useEffect(() => {
@@ -563,7 +581,7 @@ export default function HomeClient() {
   }
 
   function pickPlace(g: GeoResult) {
-    setAnswer("loc", { lat: g.lat, lng: g.lng, label: g.label, exact: false });
+    setAnswer("loc", { lat: g.lat, lng: g.lng, label: g.label, exact: false, town: g.town, countryCode: g.countryCode });
     setLocMsg({ text: `Using ${g.fullLabel}.` });
     setCitySearch(g.label);
     setCityResults([]);
@@ -575,80 +593,143 @@ export default function HomeClient() {
   // complaint.
   useEffect(() => {
     runSearchRef.current = runSearch;
-    runScoutRef.current = (role, list) => runScout(role, list, true);
   });
 
-  async function runSearch(a: Answers, finalUser: UserProfile, pro = false, cold = a.stage === "hs") {
-    const loc = a.loc!;
+  // Two searches side by side: posted internships, and businesses to write to. Internships usually
+  // arrive in a few seconds and go on screen at once; the free map service takes longer.
+  async function runSearch(a: Answers, finalUser: UserProfile, pro = false) {
+    const id = ++searchRef.current;
+    partsRef.current = { posted: null, cold: null };
+    placeRef.current = {};
+    setSearchId(id);
     setUser(finalUser);
     setComputing(true);
+    setResults(null);
+    setFound({ posted: "loading", cold: "loading" });
+    setBatching({ company: false, project: false });
     setPitches({});
     setPitchError({});
-    setScout(NO_SCOUT);
-    save("scout", null);
+    setReading({});
+    setWide(pro);
+    setChecking(false);
+    markRead([]);
     save("pitches", null);
+    save("results", null);
+    if (status !== "authenticated") {
+      save("profile", finalUser);
+      save("answers", forStorage(a));
+    }
     autoReadRef.current = new Set();
+    await Promise.all([runPart("posted", a, pro, id), runPart("cold", a, pro, id)]);
+  }
 
-    const stages =
-      cold
-        ? [pro ? "Looking through up to 2,000 businesses" : "Finding real businesses near you", "Checking real distances", "Matching them to what you like", "Ranking your list"]
-        : ["Searching live internship listings", "Checking real distances", "Matching them to what you like", "Ranking your list"];
-    let stage = 0;
-    setProgressMsg(stages[0]);
-    const stageTimer = setInterval(() => {
-      stage = Math.min(stage + 1, stages.length - 1);
-      setProgressMsg(stages[stage]);
-    }, 3500);
-
+  async function runPart(part: "posted" | "cold", a: Answers, pro: boolean, id = searchRef.current) {
+    const loc = a.loc!;
+    setFound((f) => ({ ...f, [part]: "loading" }));
+    let list: ScoredListing[] = [];
+    let failed = false;
     try {
-      // High school: the slow OpenStreetMap query runs here in the browser, which has no time
-      // limit, and the server only scores the records (see lib/overpass.ts for why). If it
-      // fails, the server still tries on its own.
+      // The slow OpenStreetMap query runs here in the browser, which has no time limit, and the
+      // server only scores the records (see lib/overpass.ts for why). If it fails, the server
+      // still tries on its own.
       let osm: OverpassElement[] | undefined;
-      if (cold) {
-        try {
-          const roles = (a.role || []).filter((r): r is RoleKey => r !== "other");
-          osm = await searchOsmFromBrowser(loc.lat, loc.lng, radiusMilesForAnswers(a.max), roles, pro ? SCAN_PRO : SCAN_FREE).then(slimElements);
-        } catch {
-          osm = undefined;
-        }
+      if (part === "cold") {
+        const roles = (a.role || []).filter((r): r is RoleKey => r !== "other");
+        const other = (a.role || []).includes("other") ? a.roleOther : "";
+        osm = await searchOsmFromBrowser(loc.lat, loc.lng, radiusMilesForAnswers(a.max), roles, other, pro ? SCAN_PRO : SCAN_FREE)
+          .then(slimElements)
+          .catch(() => undefined);
       }
+      if (id !== searchRef.current) return;
       const res = await fetch("/api/search-live", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ answers: a, loc, osm, pro, cold }),
+        body: JSON.stringify({ answers: a, loc, osm, pro, cold: part === "cold" }),
       });
-      const data = await res.json();
-      const computed: ScoredListing[] = data.results || [];
-      setWide(pro);
-      setResults(computed);
-      setCoverage(data.coverage !== false);
-      // An empty list because the search could not run is a different thing from an empty
-      // list because nowhere matched, and telling a student to widen their radius when the
-      // search never reached the data just wastes their time.
-      setSearchFailed(Boolean(data.error) && computed.length === 0);
-      setHsRadiusMiles(data.hsRadiusMiles || 0);
-      setHsCity(data.hsCity || "");
-      go("res");
-      if (cold && computed.length) void runScoutRef.current?.(roleLabel(a), computed);
-      if (status === "authenticated") {
-        fetch("/api/user-data", {
+      const data = (await res.json()) as { results?: ScoredListing[]; error?: string; coverage?: boolean; hsCity?: string; town?: string; countryCode?: string };
+      if (id !== searchRef.current) return;
+      list = data.results ?? [];
+      // An empty list because the search could not run is a different thing from an empty list
+      // because nowhere matched, and each says so on the page.
+      failed = Boolean(data.error) && !list.length;
+      if (part === "posted") setCoverage(data.coverage !== false);
+      if (data.hsCity ?? data.town) setHsCity(data.hsCity ?? data.town!);
+      if (data.town && data.countryCode) placeRef.current = { town: data.town, countryCode: data.countryCode };
+    } catch {
+      failed = true;
+    }
+    if (id !== searchRef.current) return;
+    const parts = partsRef.current;
+    const first = !parts.posted && !parts.cold;
+    parts[part] = list;
+    setFound((f) => ({ ...f, [part]: failed ? "failed" : "done" }));
+    const all = [...(parts.posted ?? []), ...(parts.cold ?? [])];
+    setResults(all);
+    if (first) {
+      setComputing(false);
+      if (viewRef.current !== "res") go("res");
+    }
+    // Who can apply is usually further down a posting than the search shows, so for a high
+    // schooler the top ones are read in full once the list is on screen.
+    if (part === "posted" && list.length && a.stage === "hs") void checkPostings(a, id);
+    if (part === "cold" && list.length) {
+      void readMore("company", list, a);
+      if (!remoteOnly(a)) void readMore("project", list, a);
+    }
+    keepResults(a);
+  }
+
+  async function checkPostings(a: Answers, id: number) {
+    setChecking(true);
+    try {
+      const show = (posted: ScoredListing[]) => {
+        partsRef.current.posted = posted;
+        setResults([...posted, ...(partsRef.current.cold ?? [])]);
+      };
+      const unknown = (l: ScoredListing[]) => l.filter((c) => c.openTo === "unknown").length;
+      // About ten postings a round. Labels fill in where they stand, and the list is put in its
+      // final order once at the end, so it doesn't keep moving under the student.
+      let latest: ScoredListing[] = [];
+      let left = unknown(partsRef.current.posted ?? []);
+      for (let round = 0; round < 4 && left > 0; round++) {
+        const res = await fetch("/api/search-live", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ answers: forStorage(a), results: computed.slice(0, 200) }),
-        }).catch(() => {});
-      } else {
-        save("profile", finalUser);
-        save("answers", forStorage(a));
-        save("results", computed);
+          body: JSON.stringify({ answers: a, loc: { ...a.loc, ...placeRef.current }, read: true }),
+        });
+        const list = ((await res.json()) as { results?: ScoredListing[] }).results ?? [];
+        if (id !== searchRef.current) return;
+        if (!list.length) break;
+        latest = list;
+        const byId = new Map(list.map((c) => [c.id, c]));
+        show((partsRef.current.posted ?? []).map((c) => byId.get(c.id) ?? c));
+        const now = unknown(list);
+        if (now >= left) break;
+        left = now;
+      }
+      if (latest.length) {
+        show(latest);
+        keepResults(a);
       }
     } catch {
-      setQHint("The search failed. Check your connection and try again.");
+      // The list already on screen stands, with "Check who can apply" on it.
     } finally {
-      clearInterval(stageTimer);
-      setComputing(false);
-      setProgressMsg("");
+      if (id === searchRef.current) setChecking(false);
     }
+  }
+
+  // Saved once both halves are in, so a reload never restores half a list.
+  function keepResults(a: Answers) {
+    const { posted, cold } = partsRef.current;
+    if (!posted || !cold || !(posted.length + cold.length)) return;
+    const all = [...posted, ...cold];
+    if (status === "authenticated") {
+      fetch("/api/user-data", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ answers: forStorage(a), results: all.slice(0, 200) }),
+      }).catch(() => {});
+    } else save("results", all);
   }
 
   async function goNext() {
@@ -663,12 +744,12 @@ export default function HomeClient() {
       return;
     }
 
-    await searchAgain(false, answers.stage === "hs");
+    await searchAgain(false);
   }
 
-  function searchAgain(pro: boolean, cold = isCold) {
+  function searchAgain(pro: boolean) {
     const loc = answers.loc!;
-    return runSearch(answers, { ...(user ?? GUEST), lat: loc.lat, lng: loc.lng }, pro, cold);
+    return runSearch(answers, { ...(user ?? GUEST), lat: loc.lat, lng: loc.lng }, pro);
   }
 
   function goBack() {
@@ -678,35 +759,38 @@ export default function HomeClient() {
     }
   }
 
-  // High-school results are capped to a much tighter real search radius (see
-  // radiusMilesForAnswers) than the raw "how far will you travel" answer, which is also used
-  // to weight commute scoring for regular listings, so distance bands/rings need this instead
-  // of the raw answer, or a "within 30 miles" stat card would be shown when every result is
-  // actually within 10.
-  const effectiveLim =
-    isCold ? hsRadiusMiles || radiusMilesForAnswers(answers.max) : parseFloat(answers.max || "30");
-  const isHs = isCold;
-  const place = hsCity || answers.loc?.label || "you";
-  const ranked = useMemo(() => rankWithLearning(results ?? [], learned, pitches), [results, learned, pitches]);
+  const place = answers.loc?.exact ? hsCity || "you" : (answers.loc?.label ?? "you");
+  // Internships keep the order the server gave them (who can apply, then match, no employer
+  // twice in a row). Businesses are re-ranked here by what students have reported back.
+  const ranked = useMemo(() => {
+    const cold = rankWithLearning((results ?? []).filter((c) => c.coldOutreach), learned, pitches);
+    return {
+      posted: (results ?? []).filter((c) => !c.coldOutreach).map((c): Ranked => ({ ...c, base: c.s, yesHere: 0, tagNote: "" })),
+      company: cold.filter((c) => c.kind === "company"),
+      project: cold.filter((c) => c.kind === "project"),
+    };
+  }, [results, learned, pitches]);
+  const everyone = [...ranked.posted, ...ranked.company, ...(remoteOnly(answers) ? [] : ranked.project)];
   const reports = Object.values(learned?.tags ?? {}).reduce((n, t) => n + t.total, 0);
   const items = Object.values(tracker.items);
   const due = items.filter((t) => followUpDue(t, now)).length;
 
   const dial: DialPoint[] = useMemo(() => {
     if (user?.lat === undefined || user.lng === undefined) return [];
-    return ranked.slice(0, 200).map((c, i) => ({
+    const lim = radiusMilesForAnswers(answers.max);
+    return [...ranked.posted, ...ranked.company, ...ranked.project].slice(0, 200).map((c) => ({
       label: c.coldOutreach ? c.company : c.title,
       d: c.d,
       b: c.lat === null || c.lng === null ? 0 : bearing(user.lat!, user.lng!, c.lat, c.lng),
-      lim: effectiveLim,
-      top: i < 20,
+      lim,
+      top: c.kind === "posted",
     }));
-  }, [ranked, user, effectiveLim]);
+  }, [ranked, user, answers.max]);
 
-  function reviewEmails() {
+  function reviewEmails(kind: LeadKind) {
     const rank = { good: 0, possible: 1, long: 2 };
-    const list = ranked
-      .filter((c) => scout.ids.includes(c.id) && pitches[c.id] && pitches[c.id].fit !== "long" && (tracker.items[c.id]?.status ?? "draft") === "draft")
+    const list = ranked[kind]
+      .filter((c) => readIds.includes(c.id) && pitches[c.id] && pitches[c.id].fit !== "long" && (tracker.items[c.id]?.status ?? "draft") === "draft")
       .sort((x, y) => rank[pitches[x.id].fit] - rank[pitches[y.id].fit]);
     setQueue(list.map((c) => c.id));
     if (list[0]) openListing(list[0]);
@@ -785,8 +869,8 @@ export default function HomeClient() {
       {computing && (
         <main className="wrap app searching" aria-live="polite">
           <Pin size={44} />
-          <h1>{progressMsg}</h1>
-          <p>{isHs ? "This can take up to a minute. The free map service is slow, but the businesses are real." : "This usually takes under 30 seconds."}</p>
+          <h1>Finding internships near you</h1>
+          <p>Internships first, in a few seconds. Companies to email follow right after.</p>
           <div className="scan">
             <i />
           </div>
@@ -889,85 +973,55 @@ export default function HomeClient() {
 
       {view === "res" && !computing && results && hasList && (
         <Matches
-          key={`${results.length}-${results[0]?.id ?? ""}`}
-          hs={isHs}
-          list={ranked}
-          title={isHs ? "Places worth pitching" : "Your matches"}
-          summary={
-            searchFailed
-              ? `The search couldn't run just then for ${place}.`
-              : isHs
-                ? `${results.length} real businesses within ${effectiveLim} miles of ${place}. None of them has posted an opening.`
-                : coverage
-                  ? `${results.length} live listings, ranked from ${answers.loc?.label ?? "you"}.`
-                  : `We don't have live listings for ${answers.loc?.label ?? "that place"} yet.`
-          }
-          emptyText={
-            searchFailed
-              ? "The business directory didn't respond. Nothing is wrong with your answers. Wait a minute and search again."
-              : !coverage
-                ? "Try a city in the US, UK, Canada, Australia or Western Europe."
-                : "Nothing matched. Try a longer distance on question 2, or a bigger city nearby."
-          }
+          key={searchId}
+          hs={answers.stage === "hs"}
+          place={place}
+          field={fieldText(answers)}
+          posted={ranked.posted}
+          companies={ranked.company}
+          projects={remoteOnly(answers) || (found.cold === "done" && !ranked.project.length) ? null : ranked.project}
+          postedState={found.posted}
+          coldState={found.cold}
+          checking={checking}
+          coverage={coverage}
           dial={dial}
           pitches={pitches}
           reading={reading}
+          errors={pitchError}
           tracker={tracker.items}
-          scout={
-            isHs && results.length > 0 ? (
-              <Scout
-                key={scout.role}
-                role={scout.role || roleLabel(answers)}
-                running={scouting}
-                picks={scout.ids.flatMap((id) => ranked.filter((c) => c.id === id))}
-                left={scoutable(ranked).filter((c) => !scout.ids.includes(c.id)).length}
-                pitches={pitches}
-                reading={reading}
-                errors={pitchError}
-                tracker={tracker.items}
-                onRun={(role) => void runScout(role)}
-                onOpen={openListing}
-                onReview={reviewEmails}
-              />
-            ) : null
-          }
-          scouted={isHs ? scout.ids : []}
+          readIds={readIds}
+          batch={{
+            company: { running: batching.company, left: unread("company", ranked.company).length, size: READ_SIZE.company },
+            project: { running: batching.project, left: unread("project", ranked.project).length, size: READ_SIZE.project },
+          }}
           reports={reports}
           onOpen={openListing}
+          onRead={(kind) => void readMore(kind, ranked[kind])}
+          onReview={reviewEmails}
+          onRetry={(part) => void runPart(part, answers, wide)}
+          onChange={() => go("q", 0)}
           actions={
             <>
-              {searchFailed && (
-                <button className="btn sm" onClick={() => void searchAgain(false)}>
-                  Search again
-                </button>
-              )}
-              {answers.stage !== "hs" && (
-                <button className="btn sm" onClick={() => void searchAgain(false, !isHs)}>
-                  {isHs ? "See posted listings" : "Find places that haven't posted"}
-                </button>
-              )}
               <button className="btn ghost sm" onClick={() => go("q", 0)}>
                 Change answers
               </button>
-              {results.length > 0 && (
-                <button className="btn ghost sm" onClick={() => csvDownload(ranked)}>
+              {everyone.length > 0 && (
+                <button className="btn ghost sm" onClick={() => csvDownload(everyone)}>
                   Download list
                 </button>
               )}
             </>
           }
           wide={
-            isHs ? (
-              <div className="side-pro">
-                <h2>{wide ? "Wide search is on" : "Search 10x more"}</h2>
-                <p className="small">{wide ? "This list came from up to 2,000 businesses." : "Look through up to 2,000 businesses instead of 200."}</p>
-                {!wide && (
-                  <button className="btn sm lime" onClick={() => (tracker.pro ? void searchAgain(true) : go("pro"))}>
-                    {tracker.pro ? "Run a wide search" : "See Nest Pro"}
-                  </button>
-                )}
-              </div>
-            ) : null
+            <div className="side-pro">
+              <h2>{wide ? "Wide search is on" : "Search 10x more"}</h2>
+              <p className="small">{wide ? "The companies came from up to 2,000 places." : "Look through up to 2,000 places to email instead of 200."}</p>
+              {!wide && (
+                <button className="btn sm lime" onClick={() => (tracker.pro ? void searchAgain(true) : go("pro"))}>
+                  {tracker.pro ? "Run a wide search" : "See Nest Pro"}
+                </button>
+              )}
+            </div>
           }
         />
       )}
@@ -1004,7 +1058,7 @@ export default function HomeClient() {
         <Pro
           on={tracker.pro}
           onToggle={() => setTracker((t) => ({ ...t, pro: !t.pro }))}
-          onWide={() => (isHs && allAnswered(answers) ? void searchAgain(true) : start())}
+          onWide={() => (allAnswered(answers) ? void searchAgain(true) : start())}
           onTracker={() => go("track")}
           onPractice={() => go("practice")}
         />
@@ -1014,9 +1068,9 @@ export default function HomeClient() {
         <footer className="foot">
           <div className="wrap">
             <p>
-              {isHs
-                ? "Businesses come from OpenStreetMap, fetched live each time you search. Predictions and pitches are written by AI and can be wrong, so read them before you send anything. Contact details may be out of date. Distances are by road, and some are estimated."
-                : "Listings are fetched live each time you search. Pay and remote or in-person are read from the listing text and can be wrong, so check the posting before you apply. Transit and bike times are estimated from driving time."}
+              Internships come live from Adzuna and employers&apos; own job boards. Pay, remote or in person, and who can apply are read from the
+              posting and can be wrong, so check before you apply. Businesses come from OpenStreetMap. Predictions and emails are written by AI and
+              can be wrong too, so read them before you send anything. Some distances are estimated.
             </p>
             <div className="foot-row">
               <nav aria-label="Legal">
@@ -1054,6 +1108,7 @@ export default function HomeClient() {
           loading={Boolean(reading[openFor.id])}
           error={pitchError[openFor.id] ?? ""}
           details={details}
+          context={emailContext(answers)}
           queue={queue.includes(openFor.id) ? [queue.indexOf(openFor.id) + 1, queue.length] : null}
           canSend={GMAIL_SEND && (session?.gmailUntil ?? 0) > now}
           onConnect={GMAIL_SEND ? () => connectGmail(openFor.id) : undefined}
@@ -1065,7 +1120,7 @@ export default function HomeClient() {
             setDetails(d);
             save("details", d);
           }}
-          onRetry={() => void readBusiness(openFor)}
+          onRetry={() => void readBusiness(openFor).catch(() => {})}
           onSaveDraft={(subject, body) => saveItem(openFor, { subject, body })}
           onSent={(subject, body) => {
             setNow(Date.now());

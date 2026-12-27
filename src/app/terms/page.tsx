@@ -22,10 +22,10 @@ export default function TermsPage() {
 
       <h2>What this service is</h2>
       <p>
-        {SITE_NAME} asks you nine questions and returns a ranked list. Depending on your answers that list is either
-        live internship listings from a third-party jobs API, or real nearby businesses drawn from OpenStreetMap that
-        have <strong>not</strong> advertised a role. For the second kind, an AI reads the business’s public website,
-        predicts whether it could use a student, and drafts an email you can change and send yourself. Nothing is
+        {SITE_NAME} asks you nine questions and returns ranked results: live internship listings from a third-party
+        jobs API and employers’ own job boards, and real nearby companies and small businesses drawn from OpenStreetMap
+        that we have <strong>not</strong> seen advertise a role. For those, an AI reads the public website, predicts
+        whether the place could use a student, and drafts an email you can change and send yourself. Nothing is
         sent until you approve it.
       </p>
 

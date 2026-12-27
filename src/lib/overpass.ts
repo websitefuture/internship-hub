@@ -25,21 +25,54 @@ import type { RoleKey } from "./types";
 const EVERYDAY_SHOPS = '["shop"~"^(bakery|florist|books|gift|clothes|bicycle|pet|toys|garden_centre|hairdresser|art|coffee)$"]';
 const EVERYDAY_FOOD = '["amenity"~"^(cafe|restaurant|ice_cream)$"]';
 
-export const ROLE_OSM_FILTERS: Record<RoleKey, string[]> = {
-  // Marketing, design and operations also search ordinary shops and cafes. An agency already has
-  // people for this; the bakery with no one running its Instagram is the better pitch.
-  marketing: [EVERYDAY_SHOPS, EVERYDAY_FOOD, '["office"~"^(it|advertising_agency|marketing|newspaper|publisher)$"]'],
-  ops: [EVERYDAY_SHOPS, '["office"~"^(it|company|consulting|financial|coworking)$"]'],
-  eng: ['["office"~"^(it|engineer|telecommunication)$"]', '["shop"="computer"]'],
-  design: [EVERYDAY_SHOPS, EVERYDAY_FOOD, '["office"~"^(it|architect)$"]', '["craft"~"^(photographer|sign_maker)$"]'],
-  data: ['["office"~"^(it|research)$"]'],
-  trades: ['["craft"~"^(electrician|plumber|carpenter|hvac|painter|roofer|metal_construction)$"]'],
-  healthcare: ['["amenity"~"^(clinic|dentist|veterinary|pharmacy)$"]'],
-  hospitality: ['["amenity"~"^(restaurant|cafe|fast_food|bar|ice_cream)$"]', '["tourism"="hotel"]'],
-  retail: [
-    '["shop"~"^(bakery|clothes|shoes|convenience|supermarket|pet|toys|books|florist|hairdresser|beauty|bicycle|garden_centre|coffee|deli|gift|jewelry|electronics)$"]',
-  ],
+// Businesses that do the work the student wants to learn. These come first: someone who picked
+// marketing wants to be inside a marketing team, not to be the only marketing a cafe has.
+export const FIELD_FILTERS: Record<RoleKey, string[]> = {
+  marketing: ['["office"~"^(advertising_agency|marketing|advertising|public_relations|media|newspaper|publisher|graphic_design|web_design|design|communication|broadcaster)$"]'],
+  ops: ['["office"~"^(consulting|financial|coworking|company|association|ngo|foundation|charity)$"]'],
+  eng: ['["office"~"^(it|engineer|telecommunication|web_design)$"]', '["shop"="computer"]'],
+  design: ['["office"~"^(architect|graphic_design|web_design|design|advertising_agency|marketing)$"]', '["craft"~"^(photographer|sign_maker|printer)$"]'],
+  data: ['["office"~"^(research|it|consulting|financial)$"]'],
+  trades: ['["craft"~"^(electrician|plumber|carpenter|hvac|painter|roofer|metal_construction|builder|cabinet_maker)$"]', '["shop"~"^(car_repair|bicycle)$"]'],
+  healthcare: ['["amenity"~"^(clinic|dentist|veterinary|pharmacy|doctors|hospital)$"]'],
+  hospitality: ['["amenity"~"^(restaurant|cafe|ice_cream|fast_food)$"]', '["tourism"="hotel"]'],
+  retail: ['["shop"~"^(clothes|shoes|electronics|jewelry|toys|books|gift|bakery|florist|garden_centre|supermarket|pet|deli|convenience)$"]'],
 };
+// Tech companies have marketing, design and operations teams too. A weaker match than a company
+// whose whole business is that work, so they are fetched apart and ranked below it.
+const TECH_COMPANIES = '["office"="it"]';
+
+// Shops and cafes that may have nobody doing this work at all: a small project to pitch, shown
+// after the companies.
+const EVERYDAY_FILTERS: Partial<Record<RoleKey, string[]>> = {
+  marketing: [EVERYDAY_SHOPS, EVERYDAY_FOOD],
+  design: [EVERYDAY_SHOPS, EVERYDAY_FOOD],
+  eng: [EVERYDAY_SHOPS, EVERYDAY_FOOD],
+  ops: [EVERYDAY_SHOPS],
+};
+
+// "Something else" in the student's own words, matched to the places that do it.
+const OWN_WORDS: [RegExp, string][] = [
+  [/photo/i, '["craft"="photographer"]'],
+  [/animal|\bvet|\bpets?\b|dog|cat\b|zoo/i, '["amenity"~"^(veterinary|animal_shelter|animal_boarding)$"]'],
+  [/animal|\bpets?\b|dog/i, '["shop"~"^(pet|pet_grooming)$"]'],
+  [/journal|news|writ|editor|publish/i, '["office"~"^(newspaper|publisher|media)$"]'],
+  [/law|legal|court/i, '["office"="lawyer"]'],
+  [/museum|\bart|history|gallery/i, '["tourism"~"^(museum|gallery)$"]'],
+  [/music|sound|audio/i, '["shop"="musical_instrument"]'],
+  [/film|video|radio|podcast|music/i, '["amenity"="studio"]'],
+  [/sport|fitness|gym|coach|athlet/i, '["leisure"~"^(fitness_centre|sports_centre)$"]'],
+  [/teach|tutor|child|kid|educat/i, '["amenity"~"^(kindergarten|childcare|library|prep_school)$"]'],
+  [/financ|account|bank|econom|invest/i, '["office"~"^(accountant|financial|tax_advisor|insurance)$"]'],
+  [/real estate|property/i, '["office"="estate_agent"]'],
+  [/architect/i, '["office"="architect"]'],
+  [/car|auto|mechanic/i, '["shop"~"^(car_repair|car)$"]'],
+  [/fashion|cloth|sew/i, '["shop"~"^(clothes|boutique|tailor|fabric)$"]'],
+  [/bak|cook|chef|culinar/i, '["shop"~"^(bakery|pastry|deli)$"]'],
+  [/garden|plant|farm|nature|environment/i, '["shop"~"^(garden_centre|florist|farm)$"]'],
+  [/environment|nonprofit|charity|volunteer|politic/i, '["office"~"^(ngo|charity|foundation|association|political_party)$"]'],
+  [/beauty|hair|makeup|cosmet/i, '["shop"~"^(hairdresser|beauty|cosmetics)$"]'],
+];
 
 export const DEFAULT_FILTERS = [
   '["shop"~"^(bakery|clothes|convenience|supermarket|pet|toys|books|florist|hairdresser|coffee|deli|gift)$"]',
@@ -55,9 +88,30 @@ export function radiusMilesForAnswers(max?: string): number {
   return Math.min(parseFloat(max || "10") || 10, MAX_RADIUS_MILES);
 }
 
-export function filtersForRoles(roles: RoleKey[]): string[] {
-  const filters = roles.length ? roles.flatMap((r) => ROLE_OSM_FILTERS[r] ?? []) : DEFAULT_FILTERS;
-  return Array.from(new Set(filters.length ? filters : DEFAULT_FILTERS));
+export type LeadKind = "company" | "project";
+
+function fieldFilters(roles: RoleKey[], other = ""): string[] {
+  return [...roles.flatMap((r) => FIELD_FILTERS[r] ?? []), ...OWN_WORDS.filter(([re]) => re.test(other)).map(([, f]) => f)];
+}
+
+// Filters in groups, best first. Each group is fetched with its own limit, because one shared
+// limit let a few hundred cafes push out the dozen marketing agencies nearby.
+export function filterGroups(roles: RoleKey[], other = ""): string[][] {
+  const field = Array.from(new Set(fieldFilters(roles, other)));
+  const tech = roles.some((r) => r === "marketing" || r === "design" || r === "ops") && !field.some((f) => /\bit\b/.test(f)) ? [TECH_COMPANIES] : [];
+  // Shops and restaurants are the ones that need photos, videos, writing and artwork.
+  const own = /photo|video|film|social|writ|\bart|draw|illustrat|anim/i.test(other) && !/animal/i.test(other) ? [EVERYDAY_SHOPS, EVERYDAY_FOOD] : [];
+  const everyday = Array.from(new Set([...roles.flatMap((r) => EVERYDAY_FILTERS[r] ?? []), ...own])).filter((f) => !field.includes(f));
+  const groups = [field, tech, everyday].filter((g) => g.length);
+  return groups.length ? groups : [DEFAULT_FILTERS];
+}
+
+// Which of the student's fields a business belongs to, or null when it is only a place to pitch
+// a small project to.
+const matches = (f: string, key: string, value: string) => tagPairs([f]).some(([k, v]) => k === key && v === value);
+export function leadKind(roles: RoleKey[], other: string, tags: OverpassTags): LeadKind {
+  const field = fieldFilters(roles, other);
+  return tags.office || Object.entries(tags).some(([k, v]) => v && field.some((f) => matches(f, k, v))) ? "company" : "project";
 }
 
 export interface OverpassTags {
@@ -80,7 +134,7 @@ interface OverpassResponse {
   remark?: string;
 }
 
-// How many businesses one search looks through. Nest Pro looks through ten times as many.
+// How many businesses of each group one search looks through. Nest Pro looks through ten times as many.
 export const SCAN_FREE = 200;
 export const SCAN_PRO = 2_000;
 
@@ -88,7 +142,7 @@ export const SCAN_PRO = 2_000;
 // public instance, this consistently ran several times faster than the equivalent "around"
 // (radial) filter. The bbox is a rectangle, not a circle, so the exact radius is re-applied
 // afterward (fetchLocalBusinesses) before anything is shown.
-export function buildQuery(lat: number, lng: number, radiusMiles: number, filters: string[], budgetMs: number, limit = SCAN_FREE): string {
+export function buildQuery(lat: number, lng: number, radiusMiles: number, groups: string[][], budgetMs: number, limit = SCAN_FREE): string {
   // Overpass's own timeout is told the time we actually have left, never more, so the server
   // gives up before our fetch does rather than us abandoning work it is still doing.
   const budget = Math.max(10, Math.floor(budgetMs / 1000) - 2);
@@ -98,10 +152,10 @@ export function buildQuery(lat: number, lng: number, radiusMiles: number, filter
   const north = lat + dLat;
   const west = lng - dLng;
   const east = lng + dLng;
-  const clauses = filters.map((f) => `  node${f}["name"];\n  way${f}["name"];`).join("\n");
+  const blocks = groups.map((g) => `(\n${g.map((f) => `  node${f}["name"];\n  way${f}["name"];`).join("\n")}\n);\nout center ${limit};`).join("\n");
   // No "meta": measured from Campbell, California, it made the same query's time swing from a
   // steady ~17s to as much as 28.8s, and a run past the timeout returns nothing at all.
-  return `[out:json][timeout:${budget}][bbox:${south},${west},${north},${east}];\n(\n${clauses}\n);\nout center ${limit};`;
+  return `[out:json][timeout:${budget}][bbox:${south},${west},${north},${east}];\n${blocks}`;
 }
 
 // Which Overpass server to ask. One at a time, in order: a mirror first, then the main instance.
@@ -204,7 +258,7 @@ export async function searchNominatim(
   lng: number,
   radiusMiles: number,
   filters: string[],
-  opts: { headers?: Record<string, string>; cap?: (ms: number) => number } = {},
+  opts: { headers?: Record<string, string>; cap?: (ms: number) => number; stop?: AbortSignal } = {},
 ): Promise<OverpassElement[]> {
   const dLat = radiusMiles / 69;
   const dLng = radiusMiles / (69 * Math.cos((lat * Math.PI) / 180));
@@ -214,6 +268,7 @@ export async function searchNominatim(
   let lastError: unknown = new Error("Nominatim: nothing to search for");
   const pairs = tagPairs(filters).slice(0, NOMINATIM_MAX_QUERIES);
   for (let i = 0; i < pairs.length; i++) {
+    if (opts.stop?.aborted) break;
     let timeoutMs: number;
     try {
       if (i > 0) {
@@ -246,6 +301,7 @@ export async function searchNominatim(
       }
     } catch (err) {
       lastError = err;
+      if (!answered && i > 0) break; // Refused twice: stop asking.
     }
   }
   if (!answered) throw lastError;
@@ -258,24 +314,27 @@ export async function searchNominatim(
 // before starting the fallback made a search take over a minute. The main instance's fuller
 // answer wins whenever it comes back. Throws only if everything failed; the caller then lets
 // the server try.
-export async function searchOsmFromBrowser(lat: number, lng: number, radiusMiles: number, roles: RoleKey[], limit = SCAN_FREE): Promise<OverpassElement[]> {
-  const filters = filtersForRoles(roles);
+export async function searchOsmFromBrowser(lat: number, lng: number, radiusMiles: number, roles: RoleKey[], other = "", limit = SCAN_FREE): Promise<OverpassElement[]> {
+  const groups = filterGroups(roles, other);
   try {
-    return await postOverpass(OVERPASS_MIRROR, buildQuery(lat, lng, radiusMiles, filters, 12_000, limit), 12_000);
+    return await postOverpass(OVERPASS_MIRROR, buildQuery(lat, lng, radiusMiles, groups, 12_000, limit), 12_000);
   } catch {
     // Next servers.
   }
-  const fallback = searchNominatim(lat, lng, radiusMiles, filters);
+  const enough = new AbortController();
+  const fallback = searchNominatim(lat, lng, radiusMiles, groups.flat(), { stop: enough.signal });
   fallback.catch(() => {});
   try {
-    return await postOverpass(OVERPASS_MAIN, buildQuery(lat, lng, radiusMiles, filters, 35_000, limit), 35_000);
+    const found = await postOverpass(OVERPASS_MAIN, buildQuery(lat, lng, radiusMiles, groups, 35_000, limit), 35_000);
+    enough.abort(); // It is a shared free service: ask nothing more of it than needed.
+    return found;
   } catch {
     return fallback;
   }
 }
 
 // Only the tags the site uses, so a 2,000-business search stays a small upload.
-const TAGS_USED = /^(name|brand:wikidata|shop|office|craft|healthcare|amenity|tourism|website|email|phone|contact:(website|email|phone)|addr:(housenumber|street|city|state))$/;
+const TAGS_USED = /^(name|brand:wikidata|shop|office|craft|healthcare|amenity|tourism|leisure|website|email|phone|contact:(website|email|phone)|addr:(housenumber|street|city|state))$/;
 export function slimElements(list: OverpassElement[]): OverpassElement[] {
   return list.map((e) => ({ ...e, tags: Object.fromEntries(Object.entries(e.tags ?? {}).filter(([k]) => TAGS_USED.test(k))) }));
 }
@@ -283,7 +342,7 @@ export function slimElements(list: OverpassElement[]): OverpassElement[] {
 // The records a browser sends are untrusted input. Only well-formed elements with a name and
 // coordinates are kept, tag values must be strings, and the count is capped. The records only
 // ever shape the sender's own results; the server never caches them for anyone else.
-export function sanitizeElements(input: unknown, max = 2_000): OverpassElement[] {
+export function sanitizeElements(input: unknown, max = 4_000): OverpassElement[] {
   if (!Array.isArray(input)) return [];
   const out: OverpassElement[] = [];
   for (const raw of input.slice(0, max)) {

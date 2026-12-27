@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Check, Pin, Underlined } from "./Brand";
+import { Check, Pin } from "./Brand";
 
 export function Landing({ onStart, onPro }: { onStart: () => void; onPro: () => void }) {
   return (
@@ -10,107 +10,102 @@ export function Landing({ onStart, onPro }: { onStart: () => void; onPro: () => 
             Internships you can actually <em>get to.</em>
           </h1>
           <p className="lede">
-            Most places that would take a high schooler never post a job. Internship Nest finds businesses you can
-            actually get to, reads their websites, and writes each one a project pitch.
+            Answer nine quick questions. You get real internships near you first, then companies in your field, each
+            with an email ready to go.
           </p>
           <div className="cta-row">
             <button className="btn big" onClick={onStart}>
-              Find places near me
+              Find internships near me
             </button>
             <span className="small">Free. No account needed.</span>
           </div>
         </div>
 
         <figure className="demo">
-          <figcaption>Example</figcaption>
-          <div className="demo-site">
-            <p className="serif">A bakery&apos;s website says</p>
-            <p className="demo-quote">
-              New cakes <Underlined>every Friday.</Underlined>
-            </p>
-          </div>
-          <div className="demo-mail">
-            <dl>
-              <div>
-                <dt>To</dt>
-                <dd>Bakery owner</dd>
-              </div>
-              <div>
-                <dt>Subject</dt>
-                <dd>Friday cake videos</dd>
-              </div>
-            </dl>
-            <p>Could I film a short Reel of your Friday cakes and track how many people ask about ordering?</p>
-            <p className="serif red">Draft saved. Nothing sent.</p>
-          </div>
+          <figcaption>Example: a student who picked marketing</figcaption>
+          <ol className="trio">
+            <li>
+              <p className="kind">Internship</p>
+              <b>Summer marketing intern</b>
+              <p>3.0 miles away</p>
+              <p className="open hs">Open to high schoolers</p>
+            </li>
+            <li>
+              <p className="kind">Company to email</p>
+              <b>An ad agency downtown</b>
+              <p>&ldquo;Do you take high school interns, or would you consider one for summer 2027?&rdquo;</p>
+            </li>
+            <li>
+              <p className="kind">Small business to help</p>
+              <b>A bakery on your street</b>
+              <p>&ldquo;Could I film a short Reel of your Friday cakes?&rdquo;</p>
+            </li>
+          </ol>
         </figure>
       </section>
 
       <section className="wrap how">
-        <h2>A bakery won&apos;t list a job for a 15-year-old. It might say yes to one with a plan.</h2>
+        <h2>Posted internships first. Then the places that never post.</h2>
         <ol>
           <li>
             <div>
-              <h3>Say where you are and what you like</h3>
-              <p>Nine quick questions: how far you can go, how you get there, what you want to work on.</p>
+              <h3>Answer nine quick questions</h3>
+              <p>Where you are, how far you can go, how you get there, what you want to work on. That&apos;s the whole search.</p>
             </div>
             <div className="spec">
+              <p className="spec-line">
+                <span>What do you want to work on?</span>
+                <b>Marketing</b>
+              </p>
               <p className="spec-line">
                 <span>How would you get there?</span>
                 <b>Someone drives me</b>
               </p>
               <p className="spec-line">
                 <span>How far?</span>
-                <b>Under 5 miles</b>
+                <b>Up to 15 miles</b>
               </p>
             </div>
           </li>
           <li>
             <div>
-              <h3>AI reads each business&apos;s website</h3>
-              <p>It predicts whether the place could use a high schooler, and for what. It shows you the line it found.</p>
+              <h3>See real internships first</h3>
+              <p>Live postings in your field, by real distance. In high school? Each one says whether it asks for college students.</p>
             </div>
             <div className="spec">
-              <p className="fit good">Good chance</p>
-              <p className="spec-big">A weekly Reel of the Friday cakes</p>
+              <p className="spec-line">
+                <span>Marketing intern</span>
+                <b className="yes">Open to high schoolers</b>
+              </p>
+              <p className="spec-line">
+                <span>Brand intern</span>
+                <b className="dim">Asks for college students</b>
+              </p>
             </div>
           </li>
           <li>
             <div>
-              <h3>You approve every email</h3>
-              <p>Change anything you like. It opens in your own email, and nothing sends until you press send.</p>
+              <h3>Email the companies that didn&apos;t post</h3>
+              <p>AI reads the websites of companies in your field, picks out something real, and asks about an internship. It does the same for small businesses that could use one project.</p>
+            </div>
+            <div className="spec">
+              <p className="fit good">Good chance</p>
+              <p className="spec-big">Helping with restaurant clients&apos; social posts</p>
+            </div>
+          </li>
+          <li>
+            <div>
+              <h3>Approve it, send it, track it</h3>
+              <p>Change anything you like. Nothing sends until you press send. Tell it who said yes, and those places move up for everyone.</p>
             </div>
             <div className="spec">
               <p className="serif red">Draft saved. Nothing sent.</p>
               <span className="btn sm" aria-hidden="true">
-                Approve and open in email
+                Approve and open in Gmail
               </span>
             </div>
           </li>
-          <li>
-            <div>
-              <h3>Replies teach it who says yes</h3>
-              <p>Tell it how each place answered. Businesses that say yes to students move to the top for everyone.</p>
-            </div>
-            <div className="spec">
-              <p className="spec-line">
-                <span>Coffee shop</span>
-                <b className="dim">No reply</b>
-              </p>
-              <p className="spec-line">
-                <span>Bookstore</span>
-                <b className="dim">No reply</b>
-              </p>
-              <p className="spec-line">
-                <span>Bakery</span>
-                <b className="yes">Yes</b>
-              </p>
-            </div>
-          </li>
         </ol>
-        <p className="small how-note">
-          In college or already graduated? You get live internship listings instead, ranked by distance, fit and pay.
-        </p>
       </section>
 
       <Plans onStart={onStart} onPro={onPro} />
@@ -131,8 +126,8 @@ export function Landing({ onStart, onPro }: { onStart: () => void; onPro: () => 
   );
 }
 
-export const FREE_FEATURES = ["Businesses and listings near you, ranked", "AI reads each business's website", "An AI-written pitch for each one", "A tracker for every reply"];
-export const PRO_FEATURES = ["Looks through 10x more businesses", "Writes a follow-up when they don't reply", "Mock interviews that coach your answers"];
+export const FREE_FEATURES = ["Live internships near you, ranked", "Companies in your field to email", "AI-written emails from each website", "A tracker for every reply"];
+export const PRO_FEATURES = ["Looks through 10x more places to email", "Writes a follow-up when they don't reply", "Mock interviews that coach your answers"];
 
 export function Plans({ onStart, onPro }: { onStart: () => void; onPro: () => void }) {
   return (

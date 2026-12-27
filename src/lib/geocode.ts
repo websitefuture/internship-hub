@@ -1,4 +1,5 @@
 import type { GeoResult } from "./types";
+import { nearestPlace, suggestPlaces } from "./gazetteer";
 import { budgetFor, type Deadline } from "./deadline";
 
 // Free worldwide geocoding via OpenStreetMap's Nominatim (no API key, no billing).
@@ -107,7 +108,15 @@ export async function searchPlaces(query: string): Promise<GeoResult[]> {
   if (q.length < 2) return [];
   const base = `format=jsonv2&addressdetails=1&q=${encodeURIComponent(q)}`;
 
-  let rows = await nominatim(`${base}&limit=10`);
+  let rows: NominatimRow[];
+  try {
+    rows = await nominatim(`${base}&limit=10`);
+  } catch (err) {
+    // The live search is down or has had enough of us. US towns can still be picked.
+    const known = suggestPlaces(q);
+    if (!known.length) throw err;
+    return known.map((p) => ({ label: p.label, fullLabel: `${p.label}, United States`, lat: p.lat, lng: p.lng, countryCode: "us", town: p.label }));
+  }
 
   // If the plain search surfaced no settlement at all, ask again for towns and cities only.
   // featureType=city drops counties outright, checked against the live service. It is a
@@ -145,6 +154,7 @@ export async function searchPlaces(query: string): Promise<GeoResult[]> {
       lat: parseFloat(r.lat),
       lng: parseFloat(r.lon),
       countryCode: (r.address?.country_code || "").toLowerCase(),
+      town: conciseLabel(r, false),
     });
     if (out.length >= 8) break;
   }
@@ -157,11 +167,18 @@ export async function reverseGeocode(
   deadline?: Deadline,
 ): Promise<{ countryCode: string; label: string }> {
   const url = `${NOMINATIM_BASE}/reverse?format=jsonv2&addressdetails=1&lat=${lat}&lon=${lng}`;
-  const res = await fetch(url, {
-    headers: { "User-Agent": USER_AGENT, "Accept-Language": "en" },
-    signal: AbortSignal.timeout(budgetFor(8000, deadline)),
-  });
-  if (!res.ok) throw new Error(`Reverse geocoding failed: ${res.status}`);
-  const row: NominatimRow = await res.json();
+  let row: NominatimRow;
+  try {
+    const res = await fetch(url, {
+      headers: { "User-Agent": USER_AGENT, "Accept-Language": "en" },
+      signal: AbortSignal.timeout(budgetFor(8000, deadline)),
+    });
+    if (!res.ok) throw new Error(`Reverse geocoding failed: ${res.status}`);
+    row = await res.json();
+  } catch (err) {
+    const near = nearestPlace(lat, lng);
+    if (!near) throw err;
+    return { countryCode: "us", label: near.label };
+  }
   return { countryCode: (row.address?.country_code || "").toLowerCase(), label: conciseLabel(row, false) };
 }

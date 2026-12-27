@@ -12,9 +12,9 @@ const instrumentSans = Instrument_Sans({
 
 
 export const metadata: Metadata = {
-  title: "Internship Nest: find an internship before it's posted",
+  title: "Internship Nest: internships you can actually get to",
   description:
-    "Finds businesses near you that could use a high schooler, reads their websites, and writes each one a project pitch. Free, no account needed.",
+    "Answer nine questions and get real internships near you, plus companies in your field with an email written for each one. Free, no account needed.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

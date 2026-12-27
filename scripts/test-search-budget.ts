@@ -263,7 +263,7 @@ async function runOne(s: Scenario): Promise<Outcome> {
     new Request("http://localhost/api/search-live", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ answers: s.answers, loc: { lat: s.lat, lng: s.lng, label: "test" }, osm: s.osm }),
+      body: JSON.stringify({ answers: s.answers, loc: { lat: s.lat, lng: s.lng, label: "test" }, osm: s.osm, cold: s.answers.stage === "hs" }),
     }),
   );
 

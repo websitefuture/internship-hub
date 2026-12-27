@@ -1,4 +1,7 @@
-import type { RawListing } from "./types";
+import crypto from "crypto";
+import { brain } from "./brain";
+import { WHO_LINES } from "./eligibility";
+import type { RawListing, RoleKey } from "./types";
 import { budgetFor, type Deadline } from "./deadline";
 
 // Free job-search data via Adzuna's public API (free app_id/app_key, no credit card).
@@ -24,6 +27,9 @@ interface AdzunaResult {
   salary_max?: number;
   salary_is_predicted?: string | number;
   created?: string;
+  // Added here: the whole posting was read, not just the 500 characters the API gives.
+  full?: boolean;
+  tried?: boolean;
 }
 
 function guessRemote(text: string): "remote" | "hybrid" | "onsite" {
@@ -43,30 +49,84 @@ function extractEmail(text: string): string | null {
   return m ? m[0] : null;
 }
 
-async function fetchPage(
-  countryCode: string,
-  cityLabel: string,
-  page: number,
-  appId: string,
-  appKey: string,
-  deadline?: Deadline,
-): Promise<AdzunaResult[]> {
-  const params = new URLSearchParams({
-    app_id: appId,
-    app_key: appKey,
-    results_per_page: "50",
-    what: "intern",
-    where: cityLabel,
-    "content-type": "application/json",
-  });
-  const url = `${ADZUNA_BASE}/${countryCode}/search/${page}?${params.toString()}`;
-  const res = await fetch(url, { signal: AbortSignal.timeout(budgetFor(12000, deadline)) });
-  if (!res.ok) return [];
-  const data = await res.json();
-  return Array.isArray(data.results) ? data.results : [];
+// Words that make a posting belong to a field. Asked for in the search itself: a plain "intern"
+// search returns whatever is newest in the city, so a marketing student got nursing and tax.
+const SEARCH_WORDS: Record<RoleKey, string> = {
+  marketing: "marketing social media content communications brand",
+  ops: "operations business administrative office coordinator",
+  eng: "software engineer developer IT programming",
+  design: "design graphic UX creative",
+  data: "data analytics research analyst",
+  trades: "electrician plumbing carpentry construction mechanic hvac",
+  healthcare: "nursing medical clinical patient healthcare",
+  hospitality: "hospitality hotel restaurant events culinary",
+  retail: "retail store merchandising sales",
+};
+
+// A posting for something other than an intern often mentions interns somewhere in its text.
+const INTERN_TITLE = /\b(intern|interns|internship|internships|co-?op|apprentice\w*|trainee|student)\b/i;
+
+// The API cuts every description at 500 characters, which is usually before "must be enrolled in
+// a degree program". So the first few postings are read in full from their public Adzuna page
+// (allowed by its robots.txt), one at a time with a pause: it refuses bursts, and the first
+// refusal ends it. What was read is kept with the day's shared copy of this search.
+// Returns whether anything new was read.
+// The opening, plus every line that says who may apply, however far down it is.
+function keepWho(text: string): string {
+  const lines = text.slice(1500).match(WHO_LINES) ?? [];
+  return `${text.slice(0, 1500)} ... ${lines.join(" ... ")}`.slice(0, 6000);
+}
+const READ_MAX = 10;
+const READ_PAUSE_MS = 700;
+async function readPostings(found: AdzunaResult[], words: string, deadline?: Deadline): Promise<boolean> {
+  const wanted = words.toLowerCase().split(" ").filter((w) => w.length > 3);
+  const onTopic = (r: AdzunaResult) => Number(wanted.some((w) => r.title?.toLowerCase().includes(w)));
+  const seen = new Set<string>();
+  const sorted = [...found].sort((a, b) => onTopic(b) - onTopic(a));
+  // A different employer each first, then second openings at the same ones.
+  const first = sorted.filter((r) => !seen.has(r.company?.display_name ?? "") && Boolean(seen.add(r.company?.display_name ?? "")));
+  const queue = [...first, ...sorted.filter((r) => !first.includes(r))].filter((r) => !r.tried).slice(0, READ_MAX);
+  let read = false;
+  let slowed = false;
+  for (const r of queue) {
+    // Leave time for the distances that still have to be worked out.
+    if (deadline && deadline.remaining() < 9_000) break;
+    try {
+      const res = await fetch(`https://www.adzuna.com/details/${r.id}`, { headers: { "User-Agent": "internship-nest/1.0 (+https://internshipnest.com)" }, signal: AbortSignal.timeout(budgetFor(4000, deadline)) });
+      if (res.status === 429 && !slowed) {
+        // Asked to slow down: one longer pause, then carry on with the next. A second time ends it.
+        slowed = true;
+        await new Promise((done) => setTimeout(done, 3_000));
+        continue;
+      }
+      if (!res.ok) break;
+      r.tried = true;
+      read = true;
+      const body = /<section[^>]*class="[^"]*adp-body[^"]*"[^>]*>([\s\S]*?)<\/section>/.exec(await res.text())?.[1];
+      const text = body?.replace(/<[^>]+>/g, " ").replace(/&#0?39;|&rsquo;/g, "'").replace(/&amp;/g, "&").replace(/&[a-z#0-9]+;/gi, " ").replace(/\s+/g, " ").trim();
+      if (text && text.length > 600) {
+        r.description = keepWho(text);
+        r.full = true;
+      }
+    } catch {
+      break;
+    }
+    await new Promise((done) => setTimeout(done, READ_PAUSE_MS));
+  }
+  return read;
 }
 
-export async function searchInternships(opts: { countryCode: string; cityLabel: string; deadline?: Deadline }): Promise<RawListing[]> {
+export async function searchInternships(opts: {
+  countryCode: string;
+  cityLabel: string;
+  roles?: RoleKey[];
+  roleOther?: string;
+  withinMiles?: number;
+  wantsRemote?: boolean;
+  // Read the top postings in full to learn who can apply. Slower, so asked for separately.
+  readFull?: boolean;
+  deadline?: Deadline;
+}): Promise<RawListing[]> {
   const appId = process.env.ADZUNA_APP_ID;
   const appKey = process.env.ADZUNA_APP_KEY;
   if (!appId || !appKey) throw new Error("Adzuna credentials not configured");
@@ -74,7 +134,27 @@ export async function searchInternships(opts: { countryCode: string; cityLabel: 
   const cc = opts.countryCode.toLowerCase();
   if (!ADZUNA_COUNTRIES.has(cc)) return [];
 
-  const pages = await Promise.all([1, 2].map((p) => fetchPage(cc, opts.cityLabel, p, appId, appKey, opts.deadline).catch(() => [] as AdzunaResult[])));
+  const words = [...(opts.roles ?? []).map((r) => SEARCH_WORDS[r]), (opts.roleOther ?? "").replace(/[^\p{L}\p{N} ]+/gu, " ").trim()].filter(Boolean).join(" ");
+  const params = new URLSearchParams({ results_per_page: "50", what: opts.wantsRemote ? "intern remote" : "intern", "content-type": "application/json" });
+  if (words) params.set("what_or", words);
+  if (!opts.wantsRemote) {
+    params.set("where", opts.cityLabel);
+    params.set("distance", String(Math.round(Math.max(10, opts.withinMiles ?? 30) * 1.609)));
+  }
+  // The free key allows a limited number of searches a day, so everyone asking the same thing in
+  // the same town on the same day shares one. The key holds no address, only the town's name.
+  const key = "jobs4:" + crypto.createHash("sha256").update(`${new Date().toISOString().slice(0, 10)}|${cc}|${params}`).digest("hex");
+  const cached = await brain<{ value: AdzunaResult[] | null }>("/cache/get", { key }, 3_000).catch(() => ({ value: null }));
+  let found = cached.value;
+  if (!found) {
+    const res = await fetch(`${ADZUNA_BASE}/${cc}/search/1?${params}&app_id=${appId}&app_key=${appKey}`, { signal: AbortSignal.timeout(budgetFor(12000, opts.deadline)) });
+    if (!res.ok) throw new Error(`Adzuna ${res.status}`);
+    const data = (await res.json()) as { results?: AdzunaResult[] };
+    found = Array.isArray(data.results) ? data.results.filter((r) => INTERN_TITLE.test(r.title ?? "")) : [];
+  }
+  const learned = opts.readFull && (await readPostings(found, words, opts.deadline));
+  if (found.length && (learned || !cached.value)) await brain("/cache/put", { key, value: found }, 3_000).catch(() => {});
+  const pages = [found];
   const seen = new Map<string, RawListing>();
 
   for (const page of pages) {
@@ -87,7 +167,8 @@ export async function searchInternships(opts: { countryCode: string; cityLabel: 
         id,
         title: r.title ?? "Internship",
         company: r.company?.display_name ?? "Company not listed",
-        locationLabel: r.location?.display_name ?? opts.cityLabel,
+        // "Santa Clara, Santa Clara County" says the same thing twice.
+        locationLabel: r.location?.display_name?.replace(/^(.+?), [^,]* County$/, "$1") ?? opts.cityLabel,
         lat: typeof r.latitude === "number" ? r.latitude : null,
         lng: typeof r.longitude === "number" ? r.longitude : null,
         description,
@@ -100,6 +181,7 @@ export async function searchInternships(opts: { countryCode: string; cityLabel: 
         remoteGuess: guessRemote(combinedText),
         unpaidMentioned: combinedText.toLowerCase().includes("unpaid"),
         contactEmail: extractEmail(combinedText),
+        fullText: r.full,
       });
     }
   }

@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { aiErrorText, ApiError, sendEmail } from "@/lib/clientApi";
-import { blanksIn, buildEmail, fill, gmail, mailto, type Details } from "@/lib/email";
+import { blanksIn, buildEmail, fill, gmail, mailto, type Details, type EmailContext } from "@/lib/email";
+import { OPEN_LABEL } from "./Matches";
 import type { Pitch, ScoredListing, TrackItem } from "@/lib/types";
 
 export const FIT_LABEL: Record<Pitch["fit"], string> = { good: "Good chance", possible: "Possible", long: "Long shot" };
@@ -22,6 +23,7 @@ interface Props {
   loading: boolean;
   error: string;
   details: Details;
+  context: EmailContext;
   inCalifornia: boolean;
   queue: [number, number] | null;
   canSend: boolean;
@@ -52,7 +54,7 @@ export function PitchPanel(p: Props) {
     d?.querySelector("h2")?.focus({ preventScroll: true });
   }, []);
 
-  const base = edited ?? buildEmail(c, pitch);
+  const base = edited ?? buildEmail(c, pitch, p.context);
   const subject = fill(base.subject, details);
   const body = fill(base.body, details);
   const blanks = blanksIn(`${subject}\n${body}`);
@@ -126,7 +128,7 @@ export function PitchPanel(p: Props) {
         {c.coldOutreach && (
           <section className="read" aria-live="polite">
             {p.loading ? (
-              <p className="reading">{site ? `Reading ${c.company}'s website` : "Thinking of a project"}</p>
+              <p className="reading">{site ? `Reading ${c.company}'s website` : "Working out what to say"}</p>
             ) : pitch ? (
               <>
                 <p className={`fit ${pitch.fit}`}>{FIT_LABEL[pitch.fit]}</p>
@@ -146,7 +148,16 @@ export function PitchPanel(p: Props) {
                       : `${site ? "Their website couldn't be read" : "There's no website on record"}, so this is a guess from the type of business.`}
                   </p>
                 )}
-                <p className="small">An AI prediction, not a promise. This business hasn&apos;t posted an opening.</p>
+                {pitch.careersUrl && (
+                  <p>
+                    {pitch.mentionsInterns ? "Their website mentions interns. " : ""}
+                    <a href={pitch.careersUrl} target="_blank" rel="noopener noreferrer">
+                      Check their jobs page
+                    </a>{" "}
+                    before you write.
+                  </p>
+                )}
+                <p className="small">An AI prediction, not a promise. We found no posted opening here.</p>
               </>
             ) : (
               <>
@@ -171,6 +182,12 @@ export function PitchPanel(p: Props) {
             {!site && !c.phone && !to && <span className="small">No website, phone or email on record. Try stopping by in person.</span>}
           </p>
         )}
+        {!c.coldOutreach && p.context.hs && (
+          <p className={`open ${c.openTo ?? "unknown"} open-lead`}>
+            {OPEN_LABEL[c.openTo ?? "unknown"]}
+            {(c.openTo === "college" || !c.openTo || c.openTo === "unknown") && <span className="small"> The email below asks if they&apos;d consider a high schooler.</span>}
+          </p>
+        )}
         {!c.coldOutreach && c.description && <p className="about">{c.description.slice(0, 700)}{c.description.length > 700 ? "..." : ""}</p>}
         {!c.coldOutreach && c.url && (
           <p className="contacts">
@@ -182,6 +199,7 @@ export function PitchPanel(p: Props) {
 
         {!p.loading && (
           <section className="mail">
+            {!c.coldOutreach && <h3 className="ask">Have a question first? Send this.</h3>}
             <div className="letter">
               {c.coldOutreach && (
                 <label className="l-row">

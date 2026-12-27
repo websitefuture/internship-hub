@@ -3,7 +3,7 @@ import { radiusMilesForAnswers } from "./localBusinesses";
 import type { Answers, DriveTime, LiveScoreParts, RawListing, RoleKey, ScoredListing } from "./types";
 
 const ROLE_KEYWORDS: Record<RoleKey, string[]> = {
-  marketing: ["marketing", "growth", "content", "social media", "seo", "brand", "communications"],
+  marketing: ["marketing", "growth", "content", "social media", "seo", "brand", "communications", "advertising", "public relations", "public affairs"],
   ops: ["operations", "business operations", "administrative", "admin", "coordinator", "office support"],
   eng: ["software", "engineer", "developer", "programming", "it support", "technical", "web dev"],
   design: ["design", "ux", "ui", "graphic", "creative"],
@@ -49,13 +49,13 @@ const PUBLIC_FACING = { bakery: 1, florist: 1, books: 0.95, gift: 0.95, cafe: 0.
 const CHAIN_PENALTY = 0.4;
 
 const ROLE_TAG_WEIGHTS: Partial<Record<RoleKey, Record<string, number>>> = {
-  marketing: { ...PUBLIC_FACING, advertising_agency: 1, marketing: 1, publisher: 0.85, newspaper: 0.85, it: 0.55 },
-  ops: { bakery: 0.8, florist: 0.8, books: 0.8, gift: 0.8, bicycle: 0.8, pet: 0.8, garden_centre: 0.8, consulting: 0.9, financial: 0.8, coworking: 0.75, company: 0.7, it: 0.55 },
-  eng: { engineer: 1, computer: 0.9, it: 0.9, telecommunication: 0.85 },
-  design: { ...PUBLIC_FACING, architect: 1, photographer: 0.9, sign_maker: 0.75, it: 0.55 },
-  data: { research: 1, it: 0.6 },
-  trades: { electrician: 1, plumber: 1, hvac: 0.95, carpenter: 0.95, roofer: 0.9, painter: 0.85, metal_construction: 0.85 },
-  healthcare: { clinic: 1, dentist: 1, veterinary: 0.9, pharmacy: 0.8 },
+  marketing: { ...PUBLIC_FACING, marketing: 1, advertising_agency: 1, advertising: 1, public_relations: 1, media: 0.95, communication: 0.95, graphic_design: 0.85, web_design: 0.85, design: 0.85, newspaper: 0.85, publisher: 0.8, broadcaster: 0.85, it: 0.55 },
+  ops: { bakery: 0.8, florist: 0.8, books: 0.8, gift: 0.8, bicycle: 0.8, pet: 0.8, garden_centre: 0.8, consulting: 1, financial: 0.9, coworking: 0.85, company: 0.8, association: 0.75, ngo: 0.8, foundation: 0.75, charity: 0.8, it: 0.6 },
+  eng: { ...PUBLIC_FACING, engineer: 1, it: 1, web_design: 0.95, computer: 0.85, telecommunication: 0.8 },
+  design: { ...PUBLIC_FACING, graphic_design: 1, web_design: 1, design: 1, architect: 0.95, photographer: 0.9, advertising_agency: 0.85, marketing: 0.8, sign_maker: 0.75, printer: 0.7, it: 0.55 },
+  data: { research: 1, it: 0.85, consulting: 0.8, financial: 0.8 },
+  trades: { electrician: 1, plumber: 1, hvac: 0.95, carpenter: 0.95, roofer: 0.9, painter: 0.85, metal_construction: 0.85, builder: 0.95, cabinet_maker: 0.95, car_repair: 0.9, bicycle: 0.7 },
+  healthcare: { clinic: 1, dentist: 1, doctors: 1, hospital: 0.9, veterinary: 0.85, pharmacy: 0.8 },
   hospitality: { restaurant: 1, hotel: 1, cafe: 0.9, bar: 0.85, fast_food: 0.75, ice_cream: 0.7 },
   retail: {
     clothes: 1,
@@ -82,15 +82,15 @@ const ROLE_TAG_WEIGHTS: Partial<Record<RoleKey, Record<string, number>>> = {
 // "estate_agent"/"insurance") still passed the role's own search filter, so they're relevant
 // enough to show, just not specifically graded, hence a moderate rather than low default.
 const UNRATED_TAG_FIT = 0.5;
+// Found through the student's own words ("photography" to a photographer), so clearly their field.
+const OWN_WORDS_FIT = 0.9;
 
 function coldOutreachRoleFit(roles: RoleKey[], customWords: string[], listing: RawListing): number {
   // "Something else" has no tag-weight table (the student typed free text with no OSM
   // equivalent), fall back to matching their own words against the title/description.
   if (customWords.length) {
     const title = listing.title.toLowerCase();
-    const body = `${listing.category} ${listing.description}`.toLowerCase();
-    if (customWords.some((w) => title.includes(w))) return 1;
-    if (customWords.some((w) => body.includes(w))) return 0.6;
+    if (customWords.some((w) => title.includes(w) || listing.company.toLowerCase().includes(w))) return 1;
   }
   if (!listing.matchTag) return UNRATED_TAG_FIT;
   let best = 0;
@@ -98,23 +98,36 @@ function coldOutreachRoleFit(roles: RoleKey[], customWords: string[], listing: R
     const weight = ROLE_TAG_WEIGHTS[role]?.[listing.matchTag];
     if (weight !== undefined) best = Math.max(best, weight);
   }
-  return best || UNRATED_TAG_FIT;
+  return best || (listing.kind === "company" && customWords.length ? OWN_WORDS_FIT : UNRATED_TAG_FIT);
 }
+
+// Whole words, or the start of one ("plumb" finds "plumbing"). A plain substring found "ui" in
+// "requirements" and called every posting a design job.
+const hasWord = (text: string, w: string) => new RegExp(`\\b${w}${w.length <= 3 ? "\\b" : ""}`).test(text);
+// Adzuna's own category labels.
+const ROLE_CATEGORY: Partial<Record<RoleKey, RegExp>> = {
+  marketing: /marketing/i,
+  design: /creative|design/i,
+  healthcare: /healthcare/i,
+  hospitality: /hospitality|catering/i,
+  retail: /retail/i,
+  trades: /trade|construction|maintenance/i,
+};
 
 function roleFit(roles: RoleKey[], customWords: string[], listing: RawListing): number {
   const title = listing.title.toLowerCase();
   const body = `${listing.category} ${listing.description}`.toLowerCase();
   let best = 0.15; // weak baseline rather than 0, the search already filtered for "intern"
   for (const role of roles) {
-    const words = ROLE_KEYWORDS[role];
-    if (words.some((w) => title.includes(w))) best = Math.max(best, 1);
-    else if (words.some((w) => body.includes(w))) best = Math.max(best, 0.6);
+    if (ROLE_KEYWORDS[role].some((w) => hasWord(title, w))) best = Math.max(best, 1);
+    else if (ROLE_CATEGORY[role]?.test(listing.category)) best = Math.max(best, 0.8);
+    else if (ROLE_KEYWORDS[role].some((w) => hasWord(body, w))) best = Math.max(best, 0.6);
   }
   // "Something else" has no fixed keyword list, match whatever words the student typed
   // themselves instead.
   if (customWords.length) {
-    if (customWords.some((w) => title.includes(w))) best = Math.max(best, 1);
-    else if (customWords.some((w) => body.includes(w))) best = Math.max(best, 0.6);
+    if (customWords.some((w) => hasWord(title, w))) best = Math.max(best, 1);
+    else if (customWords.some((w) => hasWord(body, w))) best = Math.max(best, 0.8);
   }
   return best;
 }
@@ -158,7 +171,9 @@ export function scoreLive(
   const customWords = (a.roleOther || "")
     .toLowerCase()
     .split(/[^a-z0-9]+/)
-    .filter((w) => w.length > 2);
+    .filter((w) => w.length > 2)
+    // "photography" should also find "photo", and "journalism" "journalist".
+    .map((w) => w.replace(/(graphy|graphers?|ism|ists?|ing|s)$/, (end) => (w.length - end.length >= 4 ? "" : end)));
 
   const out: ScoredListing[] = listings.map((listing, i) => {
     const remote = listing.lat === null || listing.lng === null;
