@@ -2,11 +2,15 @@ import { NextResponse } from "next/server";
 import { searchPlaces } from "@/lib/geocode";
 
 export async function GET(req: Request) {
-  const q = new URL(req.url).searchParams.get("q") || "";
+  const params = new URL(req.url).searchParams;
+  const mode = params.get("mode");
   try {
-    const results = await searchPlaces(q);
+    const results = await searchPlaces(
+      params.get("q") ?? "",
+      mode === "suggest" || mode === "lookup" ? mode : "auto",
+    );
     return NextResponse.json({ results });
-  } catch (err) {
-    return NextResponse.json({ error: err instanceof Error ? err.message : "Geocoding failed" }, { status: 502 });
+  } catch {
+    return NextResponse.json({ error: "Location search unavailable" }, { status: 502 });
   }
 }

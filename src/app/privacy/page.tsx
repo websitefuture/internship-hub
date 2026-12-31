@@ -87,7 +87,8 @@ export default function PrivacyPage() {
       </p>
       <ul>
         <li>
-          <strong>Search for a city</strong>: we use the coordinates of that city, which is approximate by design.
+          <strong>Search for a city or address.</strong> Our server suggests cities as you type. Selecting a city uses
+          its approximate center. You can also search for a specific address.
         </li>
         <li>
           <strong>Use my current location</strong>: your browser asks your permission first, and if you allow it we
@@ -178,8 +179,9 @@ export default function PrivacyPage() {
           who can apply. Results are shared with others searching the same thing that day.
         </li>
         <li>
-          <strong>OpenStreetMap (Nominatim and Overpass)</strong>: turns your city search into coordinates, and finds
-          nearby businesses. It receives the place text or coordinates being searched. Your own browser asks Overpass (or, when Overpass is down, Nominatim) directly for businesses in a box
+          <strong>OpenStreetMap (Nominatim and Overpass).</strong> If you choose “Search all places” or “Search this
+          address,” we send that search text to Nominatim. We also use Nominatim to find the city for coordinates.
+          Your own browser asks Overpass (or, when Overpass is down, Nominatim) directly for businesses in a box
           around your location, so that service also sees your IP address, as any website you visit does.
         </li>
         <li>

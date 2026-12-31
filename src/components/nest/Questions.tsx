@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 import {
   ArrowLeft, ArrowLeftRight, ArrowRight, Backpack, Banknote, BriefcaseBusiness, Building2,
   BusFront, CalendarDays, Car, CarFront, ChartNoAxesCombined, Check, Clock3, CodeXml,
@@ -101,6 +101,12 @@ function QuestionNav({ onBack, onNext, disabled, last }: NavigationProps) {
   );
 }
 
+function PlaceName({ label }: { label: string }) {
+  const comma = label.indexOf(", ");
+  if (comma < 0) return <strong>{label}</strong>;
+  return <span><strong>{label.slice(0, comma)}</strong><span className="q-region">{label.slice(comma)}</span></span>;
+}
+
 function CityPicker({ value, onPick, nav }: {
   value?: LocationAnswer;
   onPick: (location: LocationAnswer) => void;
@@ -109,17 +115,23 @@ function CityPicker({ value, onPick, nav }: {
   // A draft is never a location. Keep the saved point until a new choice is
   // confirmed, but don't let Next silently use it while a city is being edited.
   const [draft, setDraft] = useState<string | null>(null);
-  const [places, setPlaces] = useState<GeoResult[]>([]);
+  const [results, setResults] = useState<GeoResult[] | null>(null);
+  const [lookup, setLookup] = useState(false);
+  const pendingEnter = useRef(false);
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
   const [error, setError] = useState("");
   const [locating, setLocating] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const mounted = useRef(false);
-  const expanded = open && places.length > 0;
+  const query = draft?.trim() ?? "";
+  const places = results ?? [];
+  const canLookup = !lookup && query.length >= 2 && results !== null;
+  const count = places.length + Number(canLookup);
+  const expanded = open && count > 0;
   const selected = draft === null && !locating ? value : undefined;
   const text = draft ?? (value && !value.exact ? value.label : "");
-  const loading = (draft?.trim().length ?? 0) >= 3 && !places.length && !error;
+  const loading = query.length >= 2 && results === null && !error;
 
   useEffect(() => {
     mounted.current = true;
@@ -130,30 +142,12 @@ function CityPicker({ value, onPick, nav }: {
     if (expanded && active >= 0) document.getElementById(`place-${active}`)?.scrollIntoView({ block: "nearest" });
   }, [expanded, active]);
 
-  useEffect(() => {
-    if (!draft || draft.trim().length < 3) return;
-    const request = new AbortController();
-    const delay = setTimeout(async () => {
-      try {
-        const response = await fetch(`/api/geocode?q=${encodeURIComponent(draft)}`, { signal: request.signal });
-        if (!response.ok) throw new Error();
-        const data: { results: GeoResult[] } = await response.json();
-        if (request.signal.aborted) return;
-        if (!data.results.length) setError("No city found. Try adding the state or country.");
-        else setPlaces(data.results);
-      } catch {
-        if (!request.signal.aborted) setError("City search is unavailable. Please try again.");
-      }
-    }, 400);
-    return () => {
-      clearTimeout(delay);
-      request.abort();
-    };
-  }, [draft]);
-
   function edit(next: string | null) {
+    pendingEnter.current = false;
     setDraft(next);
-    setPlaces([]);
+    // A numbered address can be submitted immediately, without sending partial input.
+    setResults(next && /\d/.test(next) ? [] : null);
+    setLookup(false);
     setOpen(next !== null);
     setActive(-1);
     setError("");
@@ -164,6 +158,50 @@ function CityPicker({ value, onPick, nav }: {
     edit(null);
     input.current?.blur();
   }
+
+  function searchAll() {
+    setLookup(true);
+    setResults(null);
+    setActive(-1);
+    setError("");
+    setOpen(true);
+    input.current?.focus();
+  }
+
+  // Enter often arrives before the suggestions, especially on a phone. Honor it
+  // only for the same edit and never let a late response overwrite another choice.
+  const showResults = useEffectEvent((matches: GeoResult[]) => {
+    if (pendingEnter.current) {
+      pendingEnter.current = false;
+      if (matches[0]) return pick(matches[0]);
+      if (!lookup) return searchAll();
+    }
+    setResults(matches);
+    if (lookup && !matches.length) setError("No places found. Try adding the state or country.");
+  });
+
+  useEffect(() => {
+    const term = draft?.trim() ?? "";
+    if (term.length < 2 || (!lookup && /\d/.test(term))) return;
+    const request = new AbortController();
+    const delay = setTimeout(async () => {
+      try {
+        const params = new URLSearchParams({ q: term, mode: lookup ? "lookup" : "suggest" });
+        const response = await fetch(`/api/geocode?${params}`, { signal: request.signal });
+        if (!response.ok) throw new Error();
+        const data: { results: GeoResult[] } = await response.json();
+        if (!request.signal.aborted) showResults(data.results);
+      } catch {
+        if (request.signal.aborted) return;
+        pendingEnter.current = false;
+        setError("Location search is unavailable. Please try again.");
+      }
+    }, lookup ? 0 : 150);
+    return () => {
+      clearTimeout(delay);
+      request.abort();
+    };
+  }, [draft, lookup]);
 
   function locate() {
     edit(null);
@@ -190,16 +228,19 @@ function CityPicker({ value, onPick, nav }: {
   function navigate(e: React.KeyboardEvent<HTMLInputElement>) {
     if (e.nativeEvent.isComposing) return;
     if (e.key === "Escape") {
-      if (expanded) setOpen(false);
+      pendingEnter.current = false;
+      if (open) setOpen(false);
       else edit(null);
     }
-    if (!places.length) return;
-    if (e.key === "Enter" && expanded) {
+    if (e.key === "Enter" && open && (loading || expanded)) {
       e.preventDefault();
-      pick(places[Math.max(0, active)]);
-    } else if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+      const choice = places[Math.max(0, active)];
+      if (choice) pick(choice);
+      else if (canLookup) searchAll();
+      else pendingEnter.current = true;
+    } else if (count && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
       e.preventDefault();
-      const next = e.key === "ArrowUp" ? (active <= 0 ? places.length - 1 : active - 1) : (active + 1) % places.length;
+      const next = e.key === "ArrowUp" ? (active <= 0 ? count - 1 : active - 1) : (active + 1) % count;
       setOpen(true);
       setActive(next);
     }
@@ -214,7 +255,7 @@ function CityPicker({ value, onPick, nav }: {
         <input
           ref={input}
           role="combobox"
-          aria-label="Search for a city"
+          aria-label="Search for a city or address"
           aria-expanded={expanded}
           aria-controls="city-options"
           aria-autocomplete="list"
@@ -222,7 +263,9 @@ function CityPicker({ value, onPick, nav }: {
           id="citysearch"
           type="text"
           autoComplete="off"
-          placeholder="Search for a city"
+          enterKeyHint="search"
+          maxLength={200}
+          placeholder="Search for a city or address"
           value={text}
           disabled={locating}
           onChange={(e) => edit(e.target.value)}
@@ -230,7 +273,10 @@ function CityPicker({ value, onPick, nav }: {
             if (draft === null) e.target.select();
             setOpen(true);
           }}
-          onBlur={() => setOpen(false)}
+          onBlur={() => {
+            pendingEnter.current = false;
+            setOpen(false);
+          }}
           onKeyDown={navigate}
         />
         {(text || (draft !== null && value)) && (
@@ -246,7 +292,7 @@ function CityPicker({ value, onPick, nav }: {
             <X size={19} aria-hidden="true" />
           </button>
         )}
-        <ul id="city-options" aria-label="Cities" role="listbox" hidden={!expanded}>
+        <ul id="city-options" aria-label="Places" role="listbox" hidden={!expanded}>
           {places.map((g, i) => (
             <li role="presentation" key={i}>
               <button
@@ -257,10 +303,26 @@ function CityPicker({ value, onPick, nav }: {
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => pick(g)}
               >
-                <MapPin size={18} aria-hidden="true" /> {g.fullLabel}
+                <MapPin size={18} aria-hidden="true" />
+                {g.fullLabel === g.label ? <PlaceName label={g.label} /> : g.fullLabel}
               </button>
             </li>
           ))}
+          {canLookup && (
+            <li role="presentation">
+              <button
+                id={`place-${places.length}`}
+                role="option"
+                aria-selected={active === places.length}
+                tabIndex={-1}
+                className="q-lookup"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={searchAll}
+              >
+                <Search size={18} aria-hidden="true" /> {/\d/.test(query) ? "Search this address" : "Search all places"}
+              </button>
+            </li>
+          )}
         </ul>
       </div>
       <button className="q-locate" onClick={locate} disabled={locating} aria-pressed={!!selected?.exact}>
@@ -269,7 +331,7 @@ function CityPicker({ value, onPick, nav }: {
       </button>
       {error && <p className="q-message" role="status">{error}</p>}
       <span className="sr-only" role="status">
-        {loading ? "Searching for cities" : expanded ? `${places.length} places found` : selected ? `Using ${selected.label}` : ""}
+        {loading ? "Searching for places" : expanded ? `${count} options` : selected ? `Using ${selected.label}` : ""}
       </span>
       <QuestionNav {...nav} disabled={!selected} />
     </>

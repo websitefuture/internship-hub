@@ -209,6 +209,9 @@
   background: var(--raise);
   box-shadow: 0 16px 42px #0005;
 }
+.quiz .citysearch:has([aria-expanded="true"]) ~ :is(.q-locate, .q-nav) {
+  visibility: hidden;
+}
 .quiz .citysearch li + li {
   border-top: 1px solid var(--line);
 }
@@ -224,9 +227,16 @@
   line-height: 1.4;
   overflow-wrap: anywhere;
 }
+.quiz .citysearch .q-region {
+  color: var(--ink-2);
+}
 .quiz .citysearch li svg {
   color: var(--orange-text);
   flex: none;
+}
+.quiz .citysearch li .q-lookup,
+.quiz .citysearch li .q-lookup svg {
+  color: var(--sky);
 }
 .quiz .citysearch li button:is(:hover, [aria-selected="true"]) {
   background: var(--orange-soft);

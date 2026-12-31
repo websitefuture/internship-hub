@@ -1,14 +1,14 @@
 import type { GeoResult } from "./types";
-import { nearestPlace, suggestPlaces } from "./gazetteer";
+import { nearestPlace } from "./gazetteer";
+import { suggestCities } from "./citySearch";
 import { budgetFor, type Deadline } from "./deadline";
 
-// Free worldwide geocoding via OpenStreetMap's Nominatim (no API key, no billing).
-// Usage policy requires an identifying User-Agent and asks for light traffic
-// fine for this app's per-question search volume.
+// Nominatim is used for submitted searches and reverse geocoding only.
 const NOMINATIM_BASE = "https://nominatim.openstreetmap.org";
 const USER_AGENT = "InternshipNest/1.0 (+https://github.com/websitefuture/internship-hub)";
 
 interface NominatimAddress {
+  house_number?: string;
   city?: string;
   town?: string;
   village?: string;
@@ -103,41 +103,26 @@ async function nominatim(params: string): Promise<NominatimRow[]> {
   return (await res.json()) as NominatimRow[];
 }
 
-export async function searchPlaces(query: string): Promise<GeoResult[]> {
+export async function searchPlaces(
+  query: string,
+  mode: "auto" | "suggest" | "lookup" = "auto",
+): Promise<GeoResult[]> {
   const q = query.trim();
-  if (q.length < 2) return [];
-  const base = `format=jsonv2&addressdetails=1&q=${encodeURIComponent(q)}`;
-
-  let rows: NominatimRow[];
-  try {
-    rows = await nominatim(`${base}&limit=10`);
-  } catch (err) {
-    // The live search is down or has had enough of us. US towns can still be picked.
-    const known = suggestPlaces(q);
-    if (!known.length) throw err;
-    return known.map((p) => ({ label: p.label, fullLabel: `${p.label}, United States`, lat: p.lat, lng: p.lng, countryCode: "us", town: p.label }));
+  if (q.length < 2 || q.length > 200) return [];
+  if (mode !== "lookup") {
+    const cities = suggestCities(q);
+    if (mode === "suggest" || cities.length) return cities;
   }
 
-  // If the plain search surfaced no settlement at all, ask again for towns and cities only.
-  // featureType=city drops counties outright, checked against the live service. It is a
-  // fallback rather than a second request every time, because Nominatim asks callers to keep
-  // traffic light and the common case already contains the city.
-  if (!rows.some((r) => placeRank(r) <= 5)) {
-    try {
-      const broad = await nominatim(`${base}&limit=6&featureType=city`);
-      const seen = new Set(rows.map((r) => `${r.lat},${r.lon}`));
-      rows = [...broad, ...rows.filter((r) => !seen.has(`${r.lat},${r.lon}`))];
-    } catch {
-      // The first search already succeeded; losing the broader one is not worth failing over.
-    }
-  }
-
+  const rows = await nominatim(`format=jsonv2&addressdetails=1&q=${encodeURIComponent(q)}&limit=10`);
+  const numbered = /\d/.test(q);
   const out: GeoResult[] = [];
   const seenLabels = new Set<string>();
   for (const r of rows
     .filter((r) => r.lat && r.lon)
     .sort(
       (a, b) =>
+        (numbered ? Number(!a.address?.house_number) - Number(!b.address?.house_number) : 0) ||
         queryMatch(a, q) - queryMatch(b, q) ||
         placeRank(a) - placeRank(b) ||
         (b.importance ?? 0) - (a.importance ?? 0),
@@ -145,12 +130,13 @@ export async function searchPlaces(query: string): Promise<GeoResult[]> {
     const label = conciseLabel(r, true);
     // The same place can come back as both a boundary and a place node. One entry per name
     // keeps the list readable and stops an identical choice appearing twice.
-    const key = label.toLowerCase();
+    const fullLabel = placeRank(r) <= 5 ? label : r.display_name;
+    const key = fullLabel.toLowerCase();
     if (seenLabels.has(key)) continue;
     seenLabels.add(key);
     out.push({
       label,
-      fullLabel: r.display_name,
+      fullLabel,
       lat: parseFloat(r.lat),
       lng: parseFloat(r.lon),
       countryCode: (r.address?.country_code || "").toLowerCase(),

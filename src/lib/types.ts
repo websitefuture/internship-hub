@@ -71,7 +71,7 @@ export interface Question {
 // A place returned by the free-text city search (geocoded via OpenStreetMap/Nominatim).
 export interface GeoResult {
   label: string; // concise, e.g. "San Francisco, California"
-  fullLabel: string; // full geocoder display name, shown once picked
+  fullLabel: string; // concise for cities, detailed for an address in the picker
   lat: number;
   lng: number;
   countryCode: string; // ISO 3166-1 alpha-2, lowercase

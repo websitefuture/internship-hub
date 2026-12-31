@@ -98,7 +98,13 @@ export default function TermsPage() {
 
       <h2>Data and attribution</h2>
       <p>
-        Business and geocoding data comes from{" "}
+        We combine U.S. Census place data with city names, coordinates and population data from{" "}
+        <a href="https://www.geonames.org/" target="_blank" rel="noopener noreferrer">GeoNames</a>{" "}
+        (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>).
+        We standardize names and remove duplicates for search.
+      </p>
+      <p>
+        Business and address data comes from{" "}
         <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">
           OpenStreetMap
         </a>
