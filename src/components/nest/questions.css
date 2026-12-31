@@ -1,0 +1,352 @@
+/* A student's route from home to work runs above every question. */
+body:has(.app.quiz) {
+  background: radial-gradient(ellipse at 50% 25%, #142844, transparent 68%), var(--paper);
+}
+.app.quiz {
+  max-width: 820px;
+  padding-top: clamp(26px, 6vh, 76px);
+  padding-bottom: max(96px, calc(76px + env(safe-area-inset-bottom)));
+}
+.quiz .q-route {
+  display: grid;
+  grid-template-columns: 17% 1fr 17%;
+  align-items: end;
+  max-width: 534px;
+  margin: 0 auto;
+}
+.quiz .q-route > svg {
+  width: 100%;
+}
+.quiz .q-steps {
+  padding-bottom: 1.5%;
+  color: var(--ink-2);
+  font-weight: 600;
+  font-size: 16px;
+  text-align: center;
+  line-height: 1.35;
+}
+.quiz .q-steps b {
+  color: var(--orange-text);
+  font-weight: 700;
+}
+.quiz .q-instruction::before {
+  content: "·";
+  padding: 0 9px;
+  color: var(--ink-3);
+}
+.quiz .q-track {
+  display: flex;
+  gap: 5px;
+  margin: 14px 8px 0;
+}
+.quiz .q-track span {
+  flex: 1;
+  height: 5px;
+  border-radius: 2px;
+  background: var(--line);
+  transition: background-color 180ms ease-out;
+}
+.quiz .q-track .passed {
+  background: var(--orange);
+}
+.quiz h1 {
+  margin: clamp(24px, 4.4vh, 44px) auto clamp(24px, 4vh, 38px);
+  font-family: var(--font-display), sans-serif;
+  font-size: clamp(32px, 5vw, 46px);
+  line-height: 1.1;
+  text-align: center;
+  text-wrap: balance;
+  outline: none;
+}
+.quiz .q-body {
+  max-width: 500px;
+  margin: 0 auto;
+}
+.quiz .q-body-wide {
+  max-width: 740px;
+}
+.quiz .opts {
+  display: grid;
+  gap: 12px;
+}
+.quiz .opts.two {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.quiz .opt {
+  --symbol: var(--sky);
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 15px;
+  min-height: 66px;
+  padding: 12px 20px;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: var(--card);
+  font-size: 18px;
+  font-weight: 600;
+  text-align: left;
+  line-height: 1.3;
+  transition: border-color 160ms, background-color 160ms;
+}
+.quiz .two .opt {
+  min-height: 60px;
+  padding-inline: 16px;
+  font-size: 16px;
+  gap: 12px;
+}
+.quiz .opt:nth-child(4n + 2) {
+  --symbol: var(--orange-text);
+}
+.quiz .opt:nth-child(4n + 3) {
+  --symbol: var(--lime);
+}
+.quiz .opt:nth-child(4n) {
+  --symbol: #ff9b9b;
+}
+.quiz .q-symbol {
+  color: var(--symbol);
+}
+.quiz .q-mark {
+  display: grid;
+  place-items: center;
+  width: 21px;
+  height: 21px;
+  border: 1.5px solid var(--ink-3);
+  border-radius: 50%;
+}
+.quiz .many .q-mark {
+  border-radius: 6px;
+}
+.quiz .opt:hover {
+  background: var(--raise);
+  border-color: var(--ink-3);
+}
+.quiz .opt[aria-pressed="true"] {
+  border-color: var(--orange);
+  background: var(--orange-soft);
+  box-shadow: inset 0 0 0 1px var(--orange);
+}
+.quiz .opt[aria-pressed="true"] .q-mark {
+  border-color: var(--orange);
+  background: var(--orange);
+  color: var(--paper);
+}
+.quiz .q-nav {
+  display: flex;
+  gap: 12px;
+  margin-top: 28px;
+}
+.quiz .q-nav .btn {
+  min-height: 52px;
+  gap: 10px;
+}
+.quiz .q-nav .btn:not(.ghost) {
+  margin-left: auto;
+  min-width: 148px;
+}
+.quiz .q-nav .btn:only-child {
+  width: 100%;
+}
+.quiz .q-nav .btn:disabled {
+  color: var(--ink-3);
+  background: var(--raise);
+  border-color: var(--line);
+  opacity: 1;
+}
+.quiz .other {
+  margin-top: 20px;
+  font-size: 16px;
+}
+.quiz .q-message {
+  margin-top: 12px;
+  color: var(--no);
+  font-size: 16px;
+  line-height: 1.4;
+  text-align: center;
+}
+
+/* City selection */
+.quiz .citysearch {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.quiz .citysearch > svg {
+  position: absolute;
+  left: 18px;
+  pointer-events: none;
+  color: var(--sky);
+}
+.quiz .citysearch > .q-selected,
+.quiz .q-locate[aria-pressed="true"] {
+  color: var(--lime);
+}
+.quiz #citysearch {
+  margin-top: 0;
+  min-height: 62px;
+  padding-inline: 55px 48px;
+  background: var(--card);
+  font-size: 18px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+}
+.quiz #citysearch::placeholder {
+  color: var(--ink-3);
+  opacity: 1;
+}
+.quiz .q-clear {
+  position: absolute;
+  right: 6px;
+  display: grid;
+  place-items: center;
+  min-height: 44px;
+  width: 44px;
+  color: var(--ink-2);
+}
+.quiz .citysearch ul {
+  position: absolute;
+  inset: calc(100% + 6px) 0 auto;
+  z-index: 3;
+  max-height: min(300px, 38svh);
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: var(--raise);
+  box-shadow: 0 16px 42px #0005;
+}
+.quiz .citysearch li + li {
+  border-top: 1px solid var(--line);
+}
+.quiz .citysearch li button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 50px;
+  width: 100%;
+  padding: 12px 16px;
+  text-align: left;
+  font-size: 16px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.quiz .citysearch li svg {
+  color: var(--orange-text);
+  flex: none;
+}
+.quiz .citysearch li button:is(:hover, [aria-selected="true"]) {
+  background: var(--orange-soft);
+}
+.quiz .q-locate {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 46px;
+  margin: 14px auto 0;
+  color: var(--sky);
+  font-weight: 600;
+}
+.quiz .q-locate:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.quiz .q-spinner {
+  animation: q-spin 1s linear infinite;
+}
+@keyframes q-spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (max-height: 780px), (max-width: 740px) {
+  .app.quiz {
+    padding-top: 22px;
+  }
+  .quiz h1 {
+    margin-block: 22px;
+  }
+  .quiz .q-nav {
+    margin-top: 22px;
+  }
+  .quiz .opt {
+    min-height: 60px;
+  }
+}
+@media (max-width: 740px) {
+  .quiz .q-steps {
+    font-size: 15px;
+  }
+  .quiz .q-track {
+    gap: 3px;
+    margin: 10px 6px 0;
+  }
+  .quiz .q-track span {
+    height: 4px;
+  }
+  .quiz .q-body-wide {
+    max-width: 500px;
+  }
+  .quiz .opt {
+    padding-inline: 15px;
+    gap: 12px;
+    font-size: 17px;
+  }
+  /* Keep the list of ten fields readable as single lines on a phone. */
+  .quiz .opts.two {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+    border-radius: var(--r);
+    background: var(--card);
+    box-shadow: inset 0 0 0 1px var(--line);
+  }
+  .quiz .two .opt {
+    min-height: 45px;
+    border-color: transparent;
+    border-radius: 0;
+    background: transparent;
+    padding: 9px 13px;
+    gap: 10px;
+  }
+  .quiz .two .opt + .opt {
+    border-top-color: var(--line);
+  }
+  .quiz .two .opt[aria-pressed="true"] {
+    border-color: var(--orange);
+    border-radius: 9px;
+    background: var(--orange-soft);
+    box-shadow: none;
+  }
+  .quiz .two .opt:is(:first-child, :last-child) {
+    border-radius: var(--r);
+  }
+  .quiz .two .q-symbol {
+    width: 20px;
+    height: 20px;
+  }
+  .quiz .q-nav .btn {
+    flex: 1;
+    padding-inline: 12px;
+  }
+  .quiz .q-nav .btn.ghost {
+    flex: none;
+    min-width: 96px;
+  }
+}
+@media (max-width: 380px) {
+  .quiz .two .opt {
+    font-size: 15px;
+    padding-inline: 10px;
+    gap: 8px;
+  }
+  .quiz .q-nav .btn {
+    font-size: 16px;
+    gap: 6px;
+    padding-inline: 8px;
+  }
+  .quiz .q-nav .btn.ghost {
+    min-width: 82px;
+  }
+  .quiz .q-instruction::before {
+    padding-inline: 5px;
+  }
+}

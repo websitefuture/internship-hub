@@ -1,0 +1,407 @@
+/* Shared by the tracker, interview and Nest Pro views. */
+.workspace {
+  overflow-wrap: anywhere;
+}
+.workspace .btn {
+  gap: 10px;
+}
+.workspace .btn.sm {
+  min-height: 44px;
+}
+.workspace-head,
+.interview-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 20px;
+}
+.workspace-link {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: 8px;
+  border: 0;
+  padding: 0;
+  min-height: 44px;
+  color: var(--orange-text);
+  background: none;
+  font-size: 16px;
+  font-weight: 650;
+  text-align: left;
+}
+.workspace-link:hover,
+.interview-history summary:hover {
+  color: var(--ink);
+}
+.workspace-link svg,
+.track-entry button svg {
+  flex: none;
+}
+.workspace-intro {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+  max-width: 510px;
+  margin: clamp(8px, 6vh, 72px) auto 0;
+  text-align: center;
+  text-wrap: balance;
+}
+.workspace-art {
+  width: clamp(135px, 30vw, 194px);
+  margin-bottom: 18px;
+  filter: drop-shadow(0 0 36px #568bce33);
+}
+.workspace-intro > p {
+  margin: 16px auto 28px;
+  color: var(--ink-2);
+  max-width: 43ch;
+}
+
+/* One list per stage, one control for the reply. */
+.track-totals,
+.track-totals span,
+.track-group h2,
+.track-actions,
+.track-entry h3 button {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.track-totals {
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-2);
+}
+.track-totals span:first-child svg {
+  color: var(--sky);
+}
+.track-totals span:last-child svg {
+  color: var(--lime);
+}
+.track-group {
+  margin-top: clamp(28px, 4vw, 42px);
+}
+.track-group h2 {
+  margin-bottom: 14px;
+  font-size: 22px;
+}
+.track-group h2 span {
+  font-weight: 500;
+  color: var(--ink-3);
+}
+.track-group ul {
+  padding-inline: clamp(14px, 3vw, 24px);
+  background: var(--card);
+  border-radius: var(--r);
+  border: 1px solid var(--line);
+}
+.track-group li,
+.track-entry,
+.track-followup {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+}
+.track-group li {
+  padding-block: 18px;
+}
+.track-group li + li {
+  border-top: 1px solid var(--line);
+}
+.track-entry h3 button {
+  min-height: 32px;
+  max-width: 100%;
+  padding: 0;
+  background: none;
+  border: none;
+  font: inherit;
+  font-size: 20px;
+  text-align: left;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
+}
+.track-entry h3 button svg,
+.track-entry p,
+.track-remove {
+  color: var(--ink-3);
+}
+.track-entry h3 button:hover,
+.track-entry h3 button:hover svg {
+  color: var(--orange-text);
+}
+.track-entry p {
+  margin-top: 3px;
+  font-size: 16px;
+}
+.track-actions {
+  flex-wrap: wrap;
+}
+.track-actions .btn.sm {
+  padding-inline: 12px;
+}
+.track-remove {
+  margin-left: auto;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r);
+  background: none;
+}
+.track-remove:hover {
+  background: var(--raise);
+  color: var(--no);
+}
+.track-reply {
+  color: var(--ink-2);
+  position: relative;
+}
+.track-reply[data-reply="yes"] {
+  color: var(--lime);
+}
+.track-reply[data-reply="no"] {
+  color: var(--no);
+}
+.track-reply select {
+  cursor: pointer;
+  appearance: none;
+  margin: 0;
+  padding: 9px 38px 9px 14px;
+  min-height: 44px;
+  font-weight: 600;
+  background: var(--raise);
+  color: inherit;
+}
+.track-reply svg {
+  position: absolute;
+  pointer-events: none;
+  top: calc(50% - 9px);
+  right: 12px;
+}
+.track-reply select:hover {
+  border-color: var(--ink-3);
+}
+.track-reply option {
+  color: var(--ink);
+  background: var(--card);
+}
+.track-followup {
+  padding-top: 4px;
+}
+.track-followup textarea {
+  min-height: 180px;
+}
+@media (max-width: 375px) {
+  .track-actions .btn.sm {
+    padding-inline: 8px;
+  }
+}
+@media (min-width: 700px) {
+  .track-entry {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 24px;
+  }
+  .track-reply {
+    width: 152px;
+  }
+}
+
+/* Put the latest feedback next to the next question. */
+.interview-start {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+  width: min(100%, 390px);
+  text-align: left;
+}
+.interview-start label {
+  font-size: 16px;
+}
+.interview-start :is(input[type="text"], select),
+.interview-question textarea {
+  min-height: 50px;
+  background: var(--card);
+}
+.interview-session {
+  margin-top: 26px;
+  scroll-margin-top: 140px;
+  outline: none;
+}
+.interview-coach {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 12px;
+  padding: clamp(16px, 3vw, 24px);
+  background: var(--card);
+  border-radius: var(--r);
+  color: var(--ink-2);
+}
+.interview-coach > svg {
+  margin-top: 2px;
+}
+.interview-coach p + p {
+  margin-top: 8px;
+}
+.interview-session > div > .interview-coach {
+  margin-bottom: 20px;
+}
+.interview-final,
+.interview-question,
+.interview-history article {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+.interview-meta {
+  font-size: 16px;
+  color: var(--sky);
+  font-weight: 650;
+  column-gap: 12px;
+}
+.interview-question label,
+.interview-final h2 {
+  font-family: var(--font-display), sans-serif;
+  font-size: clamp(22px, 3.4vw, 30px);
+  font-weight: 650;
+  letter-spacing: -0.025em;
+  line-height: 1.2;
+}
+.interview-question textarea {
+  margin: 4px 0;
+  min-height: 140px;
+  padding: 16px;
+}
+.interview-history {
+  margin-top: 32px;
+  border-top: 1px solid var(--line);
+}
+.interview-history summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding-block: 18px;
+  cursor: pointer;
+  color: var(--ink-2);
+  font-weight: 650;
+  list-style: none;
+}
+.interview-history summary::-webkit-details-marker {
+  display: none;
+}
+.interview-history[open] summary svg {
+  transform: rotate(180deg);
+}
+.interview-history article {
+  padding-block: 24px;
+  border-top: 1px solid var(--line);
+}
+.interview-history h2 {
+  font-size: 20px;
+  line-height: 1.3;
+}
+.interview-history article > p {
+  white-space: pre-wrap;
+}
+@media (min-width: 540px) {
+  .interview-session .btn {
+    justify-self: start;
+  }
+}
+
+/* Nest Pro */
+.upgrade-intro {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  text-align: center;
+  padding: clamp(20px, 4vw, 44px);
+  border-radius: calc(var(--r) + 8px);
+  background: radial-gradient(ellipse at 75% 0%, #1f3754, transparent 67%), var(--card);
+}
+.upgrade-plane {
+  width: min(54%, 155px);
+  margin: 0 auto 12px;
+}
+.upgrade-intro h1 {
+  font-size: clamp(42px, 6vw, 62px);
+}
+.upgrade-intro h1 span {
+  color: var(--orange-text);
+}
+.upgrade-intro p[role="status"] {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  color: var(--lime);
+  font-size: clamp(18px, 3vw, 21px);
+  font-weight: 650;
+  text-wrap: balance;
+  line-height: 1.3;
+  margin-block: 14px 8px;
+}
+.upgrade-intro p + p {
+  max-width: 38ch;
+  margin-inline: auto;
+  color: var(--ink-2);
+  text-wrap: balance;
+}
+.upgrade-intro .btn {
+  margin-top: 24px;
+}
+.upgrade-features {
+  margin-top: 12px;
+}
+.upgrade-features li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 4px 16px;
+  border-bottom: 1px solid var(--line);
+  padding-block: 22px;
+}
+.upgrade-features button {
+  grid-column: 2;
+}
+.upgrade-free {
+  margin-top: 24px;
+  color: var(--ink-2);
+  text-wrap: pretty;
+}
+@media (min-width: 680px) {
+  .upgrade-intro {
+    grid-template-columns: 3fr 2fr;
+    gap: 16px;
+    align-items: center;
+    text-align: left;
+  }
+  .upgrade-plane {
+    order: 2;
+    width: 100%;
+    margin: 0;
+  }
+  .upgrade-intro p[role="status"] {
+    justify-content: flex-start;
+  }
+  .upgrade-intro p + p {
+    margin-left: 0;
+  }
+  .upgrade-features li {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: 20px;
+    padding-inline: 8px;
+    font-size: 18px;
+  }
+  .upgrade-features button {
+    grid-column: 3;
+  }
+  .upgrade-free {
+    text-align: center;
+  }
+}

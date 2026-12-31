@@ -1,6 +1,10 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import {
+  ArrowRight, ArrowUpRight, BriefcaseBusiness, Check, CheckCircle2, ChevronDown,
+  Copy, Globe, LoaderCircle, Mail, PenLine, Phone, X,
+} from "lucide-react";
 import { aiErrorText, ApiError, sendEmail } from "@/lib/clientApi";
 import { blanksIn, buildEmail, fill, gmail, mailto, type Details, type EmailContext } from "@/lib/email";
 import type { Pitch, ScoredListing, TrackItem } from "@/lib/types";
@@ -42,8 +46,9 @@ export function PitchPanel(p: Props) {
   const [opened, setOpened] = useState(false);
   const [note, setNote] = useState("");
   const [sending, setSending] = useState(false);
-  const [address, setAddress] = useState("");
+  const [address, setAddress] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
+  const [showMail, setShowMail] = useState(Boolean(c.coldOutreach || item || !c.url));
   const [detailsOpen] = useState(() => FIELDS.some(([k]) => !details[k].trim()));
 
   useEffect(() => {
@@ -57,7 +62,9 @@ export function PitchPanel(p: Props) {
   const subject = fill(base.subject, details);
   const body = fill(base.body, details);
   const blanks = blanksIn(`${subject}\n${body}`);
-  const to = address.trim() || c.contactEmail || pitch?.email || "";
+  const listedEmail = c.contactEmail || pitch?.email || "";
+  const recipient = address ?? listedEmail;
+  const to = recipient.trim();
   const last = !p.queue || p.queue[0] === p.queue[1];
   const sent = item && item.status !== "draft";
   const site = c.websiteUrl;
@@ -106,57 +113,74 @@ export function PitchPanel(p: Props) {
   }
 
   return (
-    <dialog ref={ref} className="panel" aria-labelledby="panel-title" onClose={p.onClose} onClick={(e) => e.target === ref.current && ref.current?.close()}>
-      <div className="panel-in">
-        <button className="x" onClick={() => ref.current?.close()} aria-label="Close">
-          <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
-            <path d="M3 3l12 12M15 3L3 15" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-          </svg>
-        </button>
-        {p.queue && (
-          <p className="small">
-            Email {p.queue[0]} of {p.queue[1]}
-          </p>
+    <dialog ref={ref} className="panel result-panel" aria-labelledby="panel-title" onClose={p.onClose} onClick={(e) => e.target === ref.current && ref.current?.close()}>
+      <header className="panel-bar">
+        {c.coldOutreach ? <Mail size={20} aria-hidden /> : <BriefcaseBusiness size={20} aria-hidden />}
+        <span>
+          {p.queue ? `Email ${p.queue[0]} of ${p.queue[1]}` : c.coldOutreach ? "Company outreach" : "Internship details"}
+        </span>
+        {!last && (
+          <button className="panel-skip" onClick={p.onNext} aria-label="Skip to the next email">
+            Skip <ArrowRight size={17} aria-hidden />
+          </button>
         )}
+        <button className="panel-close" onClick={() => ref.current?.close()} aria-label="Close">
+          <X size={22} aria-hidden />
+        </button>
+      </header>
+      <div className="panel-in">
         <h2 id="panel-title" tabIndex={-1}>{c.coldOutreach ? c.company : c.title}</h2>
-        <p className="small">
-          {c.coldOutreach ? c.category : c.company} · {c.locationLabel}
-          {c.d !== null && ` · ${c.d < 10 ? c.d.toFixed(1) : Math.round(c.d)} mi`}
+        <p className="panel-meta">
+          {[c.coldOutreach ? c.category : c.company, c.locationLabel, c.d !== null && `${c.d < 10 ? c.d.toFixed(1) : Math.round(c.d)} mi`].filter(Boolean).join(" · ")}
         </p>
 
+        {c.coldOutreach && (site || c.phone || listedEmail || pitch?.careersUrl) && (
+          <p className="contacts">
+            {site && (
+              <a href={site} target="_blank" rel="noopener noreferrer">
+                <Globe size={16} aria-hidden /> Website
+              </a>
+            )}
+            {pitch?.careersUrl && (
+              <a href={pitch.careersUrl} target="_blank" rel="noopener noreferrer">
+                <ArrowUpRight size={16} aria-hidden /> Jobs page
+              </a>
+            )}
+            {c.phone && <a href={`tel:${c.phone}`}><Phone size={16} aria-hidden /> {c.phone}</a>}
+            {listedEmail && <a href={`mailto:${listedEmail}`}><Mail size={16} aria-hidden /> {listedEmail}</a>}
+          </p>
+        )}
         {c.coldOutreach && (
           <section className="read" aria-live="polite">
             {p.loading ? (
-              <p className="reading">{site ? `Reading ${c.company}'s website` : "Working out what to say"}</p>
+              <p className="result-wait">
+                <LoaderCircle className="result-spinner" size={18} aria-hidden />
+                {site ? `Reading ${c.company}’s website` : "Preparing an email"}
+              </p>
             ) : pitch ? (
               <>
-                <p className={`fit ${pitch.fit}`}>{FIT_LABEL[pitch.fit]}</p>
-                <p className="read-project">{pitch.project}</p>
-                <p>{pitch.reason}</p>
-                {pitch.quote ? (
-                  <blockquote>
-                    <p>&ldquo;{pitch.quote}&rdquo;</p>
-                    <a href={pitch.quoteUrl} target="_blank" rel="noopener noreferrer">
-                      Found on their website
-                    </a>
-                  </blockquote>
-                ) : (
-                  <p className="small">
-                    {pitch.readSite
-                      ? "The AI read their site but had no exact line to quote, so the email doesn't mention one."
-                      : `${site ? "Their website couldn't be read" : "There's no website on record"}, so this is a guess from the type of business.`}
-                  </p>
-                )}
-                {pitch.careersUrl && (
-                  <p>
-                    {pitch.mentionsInterns ? "Their website mentions interns. " : ""}
-                    <a href={pitch.careersUrl} target="_blank" rel="noopener noreferrer">
-                      Check their jobs page
-                    </a>{" "}
-                    before you write.
-                  </p>
-                )}
-                <p className="small">This is an AI&apos;s guess. They haven&apos;t posted an opening.</p>
+                <p className="pitch-label">No posted opening</p>
+                {c.kind === "project" && <p className="read-project">{pitch.project}</p>}
+                <details>
+                  <summary>Why this suggestion? <ChevronDown size={17} aria-hidden /></summary>
+                  {c.kind !== "project" && <p className="read-project">{pitch.project}</p>}
+                  {pitch.mentionsInterns && <p>Their website mentions interns.</p>}
+                  <p><strong className={`fit ${pitch.fit}`}>{FIT_LABEL[pitch.fit]}. </strong>{pitch.reason}</p>
+                  {pitch.quote ? (
+                    <blockquote>
+                      <p>&ldquo;{pitch.quote}&rdquo;</p>
+                      <a href={pitch.quoteUrl} target="_blank" rel="noopener noreferrer">
+                        See the source <ArrowUpRight size={16} aria-hidden />
+                      </a>
+                    </blockquote>
+                  ) : (
+                    <p>
+                      {pitch.readSite
+                        ? "We checked their site but couldn’t verify a quote for the email."
+                        : `${site ? "We couldn’t read their website" : "There’s no website on record"}, so the suggestion is based on the type of business.`}
+                    </p>
+                  )}
+                </details>
               </>
             ) : (
               <>
@@ -169,41 +193,37 @@ export function PitchPanel(p: Props) {
           </section>
         )}
 
-        {c.coldOutreach && (
-          <p className="contacts">
-            {site && (
-              <a href={site} target="_blank" rel="noopener noreferrer">
-                Website
-              </a>
-            )}
-            {c.phone && <a href={`tel:${c.phone}`}>{c.phone}</a>}
-            {to && <a href={`mailto:${to}`}>{to}</a>}
-            {!site && !c.phone && !to && <span className="small">No website, phone or email on record. Try stopping by in person.</span>}
-          </p>
-        )}
         {!c.coldOutreach && p.context.hs && c.openQuote && (
-          <div className="open-lead">
-            <p className="open hs">Open to high schoolers</p>
+          <div className="panel-proof">
+            <p><CheckCircle2 size={20} aria-hidden />Open to high schoolers</p>
             {c.openQuote !== c.title && <p>&ldquo;{c.openQuote}&rdquo;</p>}
           </div>
         )}
         {!c.coldOutreach && c.description && <p className="about">{c.description.slice(0, 420)}{c.description.length > 420 ? "..." : ""}</p>}
         {!c.coldOutreach && c.url && (
-          <p className="contacts">
-            <a className="btn sm" href={c.url} target="_blank" rel="noopener noreferrer">
-              Open the listing
+          <div className="cta-row panel-apply">
+            <a className="btn" href={c.url} target="_blank" rel="noopener noreferrer">
+              {c.source ? `Apply via ${c.source}` : "Open the listing"} <ArrowUpRight size={18} aria-hidden />
             </a>
-          </p>
+            <button className="btn ghost" aria-expanded={showMail} onClick={() => setShowMail(!showMail)}>
+              <Mail size={18} aria-hidden /> {showMail ? "Hide email" : item ? "View email" : "Ask a question"}
+            </button>
+          </div>
         )}
 
-        {!p.loading && (
+        {showMail && !p.loading && (
           <section className="mail">
-            {!c.coldOutreach && <h3 className="ask">Have a question first? Send this.</h3>}
             <div className="letter">
+              <div className="panel-edit">
+                <h3>{sent ? "Marked as sent" : c.coldOutreach && pitch && !edited ? "AI draft" : "Email draft"}</h3>
+                <button className="panel-edit-btn" onClick={() => setEditing(!editing)}>
+                  {editing ? <><Check size={16} aria-hidden /> Done editing</> : <><PenLine size={16} aria-hidden /> Edit email</>}
+                </button>
+              </div>
               {c.coldOutreach && (
                 <label className="l-row">
                   <span>To</span>
-                  <input type="text" inputMode="email" value={address || c.contactEmail || pitch?.email || ""} placeholder="Not found. Check their contact page" onChange={(e) => setAddress(e.target.value)} />
+                  <input type="text" inputMode="email" value={recipient} placeholder="Add an email address" onChange={(e) => setAddress(e.target.value)} />
                 </label>
               )}
               <label className="l-row">
@@ -217,16 +237,10 @@ export function PitchPanel(p: Props) {
                   {body.split(/(\[[^\]\n]{2,120}\])/).map((x, i) => (i % 2 ? <mark key={i}>{x.slice(1, -1)}</mark> : x))}
                 </div>
               )}
-              <div className="l-foot">
-                <p className={sent ? "serif green" : "serif red"}>{sent ? "You marked this as sent." : "Draft only. Nothing sent."}</p>
-                <button className="link" onClick={() => setEditing(!editing)}>
-                  {editing ? "Done editing" : "Edit the email"}
-                </button>
-              </div>
             </div>
             {/* Open until it is filled in. Uncontrolled after that, so typing never folds it away. */}
-            <details open={detailsOpen}>
-              <summary>{detailsOpen ? "Add your details to finish it" : "Your details"}</summary>
+            <details open={!sent && detailsOpen}>
+              <summary>Your details <ChevronDown size={18} aria-hidden /></summary>
               <div className="fields">
                 {FIELDS.map(([k, label, ph]) => (
                   <label key={k}>
@@ -238,8 +252,8 @@ export function PitchPanel(p: Props) {
             </details>
             {!sent && (
               <>
-                {blanks.length > 0 && <p className="small">Fill in the highlighted parts to send it.</p>}
-                <div className="cta-row">
+                {blanks.length > 0 && <p>Fill in the highlighted parts before sending.</p>}
+                <div className="cta-row panel-send">
                   {p.canSend && (
                     <button className="btn" disabled={blanks.length > 0 || !to || sending} onClick={() => void send()}>
                       {sending ? "Sending" : "Approve and send"}
@@ -260,7 +274,7 @@ export function PitchPanel(p: Props) {
                   {/* With no address to send to, their contact form is the way in, so Copy leads. */}
                   {!to && (
                     <button className="btn" disabled={blanks.length > 0} onClick={copy}>
-                      Copy for their contact form
+                      <Copy size={17} aria-hidden /> Copy email
                     </button>
                   )}
                   <button className={`btn${p.canSend || p.onConnect || !to ? " ghost" : ""}`} disabled={blanks.length > 0} onClick={() => approve(gmail(to, subject, body))}>
@@ -271,7 +285,7 @@ export function PitchPanel(p: Props) {
                   </button>
                   {to && (
                     <button className="btn ghost" disabled={blanks.length > 0} onClick={copy}>
-                      Copy
+                      <Copy size={17} aria-hidden /> Copy
                     </button>
                   )}
                 </div>
@@ -316,11 +330,6 @@ export function PitchPanel(p: Props) {
                   </div>
                 )}
               </>
-            )}
-            {p.queue && !last && (
-              <button className="link skip" onClick={p.onNext}>
-                Skip to the next one
-              </button>
             )}
             {c.coldOutreach && (
               <p className="small">

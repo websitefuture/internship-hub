@@ -1,9 +1,14 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
+import {
+  ArrowDown, ArrowUpRight, ArrowUpDown, BriefcaseBusiness, ChevronDown, ChevronRight,
+  Compass, LoaderCircle, Mail, PenLine, Store,
+} from "lucide-react";
 import Dial, { type DialPoint } from "@/components/Dial";
 import type { Ranked } from "@/lib/learning";
 import type { Pitch, TrackItem } from "@/lib/types";
+import "./results.css";
 
 export const STATUS_LABEL: Record<TrackItem["status"], string> = { draft: "Draft saved", sent: "Waiting for a reply", yes: "Said yes", no: "Said no", none: "No reply" };
 export type PartState = "loading" | "done" | "failed";
@@ -18,7 +23,7 @@ function payLabel(c: Ranked): string {
   if ((c.salaryMin || c.salaryMax) && !c.salaryIsPredicted) {
     const yearly = (c.salaryMax || c.salaryMin || 0) >= 10_000;
     const [lo, hi] = [c.salaryMin, c.salaryMax].map((n) => (n && (!yearly || n >= 14_000) ? (yearly ? n / 2080 : n).toFixed(2).replace(".00", "") : null));
-    return `$${lo && hi && lo !== hi ? `${lo} to $${hi}` : lo || hi}${yearly ? "/hr" : ""}`;
+    if (lo || hi) return `$${lo && hi && lo !== hi ? `${lo} to $${hi}` : lo || hi}${yearly ? "/hr" : ""}`;
   }
   return c.unpaidMentioned ? "Unpaid" : "";
 }
@@ -49,25 +54,69 @@ interface Props {
   onRead: (kind: LeadKind) => void;
   onReview: (kind: LeadKind) => void;
   onRetry: (part: "posted" | "cold") => void;
-  onChange: () => void;
 }
 
-// One number a student can read at a glance: how good this one is for them, out of 100.
-function Score({ s }: { s: number }) {
+// Each row has one large tap target. Where there is also an application link,
+// it sits above the Details target and goes straight to the original posting.
+function ResultRow({ c, p, kind }: { c: Ranked; p: Props; kind: "posted" | LeadKind }) {
+  const posted = kind === "posted";
+  const title = posted ? c.title : c.company;
+  const pitch = p.pitches[c.id];
+  const status = p.tracker[c.id]?.status;
+  const writing = !posted && !pitch && p.reading[c.id];
+  const primary = posted ? "Details" : writing ? "Writing" : pitch || status ? "Read email" : "Write email";
+  const meta = [posted ? c.company : c.category, miles(c.d), posted && payLabel(c)];
+  const score = Math.min(100, Math.round(c.s));
   return (
-    <p className="score" aria-label={`Score ${Math.min(100, Math.round(s))} out of 100`}>
-      {Math.min(100, Math.round(s))}
-      <span>/100</span>
-    </p>
+    <li>
+      <div className="result-copy">
+        <h3>
+          <button onClick={() => p.onOpen(c)} aria-label={`${primary} for ${title}`} aria-haspopup="dialog">
+            {title}
+            {posted && c.url && <ChevronRight aria-hidden size={17} />}
+          </button>
+        </h3>
+        <p>{meta.filter(Boolean).join(" · ")}</p>
+        {!posted && c.yesHere > 0 && (
+          <p className="green">{c.yesHere === 1 ? "1 student got a yes here" : `${c.yesHere} students got a yes here`}</p>
+        )}
+        {status && (posted || status !== "draft") ? (
+          <p className={status === "yes" ? "green" : ""}>{STATUS_LABEL[status]}</p>
+        ) : kind === "project" && pitch ? (
+          <p className="result-project">{pitch.project}</p>
+        ) : null}
+      </div>
+      <p className="score" aria-label={`Score ${score} out of 100`}>
+        {score}<span>/100</span>
+      </p>
+      {posted && c.url ? (
+        <a className="result-action" href={c.url} target="_blank" rel="noopener noreferrer" aria-label={`Apply for ${title} at ${c.company}`}>
+          Apply <ArrowUpRight size={17} aria-hidden />
+        </a>
+      ) : (
+        <span className="result-action" aria-hidden>
+          {primary}
+          {writing ? <LoaderCircle className="result-spinner" size={16} /> : <ChevronRight size={16} />}
+        </span>
+      )}
+    </li>
   );
 }
 
 function More({ shown, total, onMore }: { shown: number; total: number; onMore: () => void }) {
   return shown < total ? (
-    <button className="btn ghost more" onClick={onMore}>
-      Show more
+    <button className="result-more" onClick={onMore}>
+      Show more <ChevronDown size={18} aria-hidden />
     </button>
   ) : null;
+}
+
+function Waiting({ children }: { children: ReactNode }) {
+  return (
+    <p className="result-wait" role="status">
+      <LoaderCircle className="result-spinner" size={18} aria-hidden /> {children}
+    </p>
+  );
 }
 
 function Posted(p: Props) {
@@ -77,71 +126,42 @@ function Posted(p: Props) {
   if (sort === 1) list.sort((a, b) => (a.d ?? 1e9) - (b.d ?? 1e9));
   if (sort === 2) list.sort((a, b) => new Date(b.created ?? 0).getTime() - new Date(a.created ?? 0).getTime());
   return (
-    <section className="part" id="internships" aria-labelledby="h-internships">
-      <h2 id="h-internships">Internships</h2>
+    <section className="result-group" id="internships" aria-labelledby="h-internships" tabIndex={-1}>
+      <div className="group-header">
+        <h2 id="h-internships"><BriefcaseBusiness aria-hidden />Internships</h2>
+        {p.postedState === "done" && list.length > 3 && (
+          <label className="result-sort">
+            <ArrowUpDown size={16} aria-hidden />
+            <select aria-label="Sort internships by" value={sort} onChange={(e) => setSort(Number(e.target.value))}>
+              <option value={0}>Top score</option>
+              <option value={1}>Closest</option>
+              <option value={2}>Newest</option>
+            </select>
+          </label>
+        )}
+      </div>
       {p.postedState === "loading" ? (
-        <p className="reading wait">Searching</p>
+        <Waiting>Searching for internships</Waiting>
       ) : p.postedState === "failed" ? (
-        <p className="none">
-          The listings search didn&apos;t respond.{" "}
+        <p className="result-empty">
+          We couldn&apos;t load the listings.{" "}
           <button className="link" onClick={() => p.onRetry("posted")}>
-            Try it again
+            Try again
           </button>
         </p>
       ) : list.length === 0 && p.checking ? (
-        <p className="reading wait checking">Reading each posting to see who can apply</p>
+        <Waiting>Checking who can apply</Waiting>
       ) : list.length === 0 ? (
-        <p className="none">
-          {p.coverage ? (
-            <>
-              We found no openings in {p.field} near you{p.hs ? " that say high schoolers can apply" : ""} right now. The companies below are your best shot, or{" "}
-              <button className="link" onClick={p.onChange}>
-                change your answers
-              </button>
-              .
-            </>
-          ) : (
-            "Live listings only cover the US, UK, Canada, Australia and Western Europe so far."
-          )}
+        <p className="result-empty">
+          {!p.coverage ? "Live listings aren’t available in this region yet."
+            : p.hs ? `We couldn’t confirm any ${p.field} openings for high schoolers.`
+            : `No openings found in ${p.field} for this search.`}
         </p>
       ) : (
         <>
-          {list.length > 3 && (
-            <div className="sorts" role="group" aria-label="Sort internships by">
-              {["Top score", "Closest", "Newest"].map((s, i) => (
-                <button key={s} aria-pressed={sort === i} onClick={() => setSort(i)}>
-                  {s}
-                </button>
-              ))}
-            </div>
-          )}
-          {p.checking && <p className="reading small checking">Checking more postings</p>}
+          {p.checking && <Waiting>Checking more postings</Waiting>}
           <ol className="matches">
-            {list.slice(0, shown).map((c) => {
-              const status = p.tracker[c.id]?.status;
-              return (
-                <li key={c.id}>
-                  <Score s={c.s} />
-                  <div className="m-main">
-                    <h3>
-                      <button onClick={() => p.onOpen(c)}>{c.title}</button>
-                    </h3>
-                    <p className="m-line">{[c.company, miles(c.d), payLabel(c)].filter(Boolean).join(" · ")}</p>
-                    {status && <p className={`open st-${status}`}>{STATUS_LABEL[status]}</p>}
-                  </div>
-                  <div className="m-side">
-                    {c.url && (
-                      <a className="btn sm" href={c.url} target="_blank" rel="noopener noreferrer">
-                        Apply
-                      </a>
-                    )}
-                    <button className="btn sm ghost" onClick={() => p.onOpen(c)}>
-                      Details
-                    </button>
-                  </div>
-                </li>
-              );
-            })}
+            {list.slice(0, shown).map((c) => <ResultRow key={c.id} c={c} p={p} kind="posted" />)}
           </ol>
           <More shown={shown} total={list.length} onMore={() => setShown(shown + PAGE * 2)} />
         </>
@@ -160,70 +180,49 @@ function Leads(p: Props & { kind: LeadKind; list: Ranked[]; title: string; none:
   const ready = read.filter((c) => p.pitches[c.id] && p.pitches[c.id].fit !== "long" && (p.tracker[c.id]?.status ?? "draft") === "draft").length;
   const error = running ? "" : (p.list.map((c) => p.errors[c.id]).find(Boolean) ?? "");
   const id = p.kind === "company" ? "companies" : "small-businesses";
+  const Icon = p.kind === "company" ? Mail : Store;
+  const nextBatch = Math.min(size, left);
   return (
-    <section className="part" id={id} aria-labelledby={`h-${id}`}>
-      <h2 id={`h-${id}`}>{p.title}</h2>
+    <section className="result-group" id={id} aria-labelledby={`h-${id}`} tabIndex={-1}>
+      <div className="group-header">
+        <h2 id={`h-${id}`}><Icon aria-hidden />{p.title}</h2>
+        {p.coldState === "done" && list.length > 0 && (ready > 0 || running || left > 0) && (
+          <div className="draft-actions">
+            {ready > 0 && (
+              <button className="btn sm" onClick={() => p.onReview(p.kind)} aria-haspopup="dialog">
+                Review {ready} {ready === 1 ? "email" : "emails"}
+              </button>
+            )}
+            {(left > 0 || running) && (
+              <button className="btn sm ghost" disabled={running} onClick={() => p.onRead(p.kind)}>
+                {running ? (
+                  <><LoaderCircle className="result-spinner" aria-hidden size={16} /> Writing</>
+                ) : (
+                  <><PenLine size={16} aria-hidden /> Write {nextBatch} {read.length ? "more" : nextBatch === 1 ? "email" : "emails"}</>
+                )}
+              </button>
+            )}
+          </div>
+        )}
+      </div>
       {p.coldState === "loading" ? (
-        <p className="reading wait">Searching</p>
+        <Waiting>Looking for companies</Waiting>
       ) : p.coldState === "failed" ? (
-        <p className="none">
-          The business directory didn&apos;t respond.{" "}
+        <p className="result-empty">
+          We couldn&apos;t load the business directory.{" "}
           <button className="link" onClick={() => p.onRetry("cold")}>
-            Try it again
+            Try again
           </button>
         </p>
       ) : !list.length ? (
-        <p className="none">{p.none}</p>
+        <p className="result-empty">{p.none}</p>
       ) : (
         <>
-          {(read.length > 0 || left > 0) && (
-            <div className="cta-row part-bar">
-              {ready > 0 && (
-                <button className="btn sm" onClick={() => p.onReview(p.kind)}>
-                  Review {ready} {ready === 1 ? "email" : "emails"}
-                </button>
-              )}
-              {left > 0 && (
-                <button className="btn sm ghost" disabled={running} onClick={() => p.onRead(p.kind)}>
-                  {running ? "Writing" : `Write ${Math.min(size, left)} more`}
-                </button>
-              )}
-              <p className="small" role="status">
-                {error}
-              </p>
-            </div>
-          )}
+          {error && <p className="result-empty" role="status">{error}</p>}
           <ol className="matches">
-            {list.map((c) => {
-              const pitch = p.pitches[c.id];
-              const status = p.tracker[c.id]?.status;
-              return (
-                <li key={c.id}>
-                  <Score s={c.s} />
-                  <div className="m-main">
-                    <h3>
-                      <button onClick={() => p.onOpen(c)}>{c.company}</button>
-                    </h3>
-                    <p className="m-line">{[c.category, miles(c.d)].join(" · ")}</p>
-                    {c.yesHere > 0 && <p className="open hs">{c.yesHere === 1 ? "1 student got a yes here" : `${c.yesHere} students got a yes here`}</p>}
-                    {status && status !== "draft" ? (
-                      <p className={`open st-${status}`}>{STATUS_LABEL[status]}</p>
-                    ) : pitch && p.kind === "project" ? (
-                      <p className="m-ai">{pitch.project}</p>
-                    ) : !pitch && p.reading[c.id] ? (
-                      <p className="m-ai reading">Writing the email</p>
-                    ) : null}
-                  </div>
-                  <div className="m-side">
-                    <button className={`btn sm${pitch && pitch.fit !== "long" && (!status || status === "draft") ? "" : " ghost"}`} disabled={p.reading[c.id]} onClick={() => p.onOpen(c)}>
-                      {pitch || status ? "Read email" : "Write email"}
-                    </button>
-                  </div>
-                </li>
-              );
-            })}
+            {list.map((c) => <ResultRow key={c.id} c={c} p={p} kind={p.kind} />)}
           </ol>
-          <More shown={visible} total={p.list.length} onMore={() => setShown(shown + PAGE * 2)} />
+          <More shown={visible} total={p.list.length} onMore={() => setShown(visible + PAGE * 2)} />
         </>
       )}
     </section>
@@ -233,52 +232,60 @@ function Leads(p: Props & { kind: LeadKind; list: Ranked[]; title: string; none:
 // Everything the nine answers turned up, best kind of result first: posted internships, then
 // companies in the field to email, then local businesses that might want one small project.
 export function Matches(p: Props) {
-  const count = (state: PartState, n: number) => (state === "loading" ? "..." : String(n));
-  const jumps: [string, string, string][] = [
-    ["internships", count(p.checking && !p.posted.length ? "loading" : p.postedState, p.posted.length), p.posted.length === 1 ? "internship" : "internships"],
-    ["companies", count(p.coldState, p.companies.length), p.companies.length === 1 ? "company" : "companies"],
-    ...(p.projects ? [["small-businesses", count(p.coldState, p.projects.length), p.projects.length === 1 ? "small business" : "small businesses"] as [string, string, string]] : []),
+  const count = (state: PartState, n: number) => state === "loading" ? "…" : state === "failed" ? "?" : String(n);
+  // Companies and project ideas share a search. Only show the second group when it exists.
+  const projects = p.coldState === "done" && p.projects?.length ? p.projects : null;
+  const jumps = [
+    ["internships", "Internships", count(p.checking && !p.posted.length ? "loading" : p.postedState, p.posted.length)],
+    ["companies", "Companies", count(p.coldState, p.companies.length)],
   ];
+  if (projects) jumps.push(["small-businesses", "Projects", String(projects.length)]);
   return (
-    <main className="wrap app">
+    <main className="wrap app results">
       <header className="app-head">
-        <div>
-          <h1>Your matches</h1>
-        </div>
+        <h1>Your matches</h1>
         <div className="cta-row">{p.actions}</div>
       </header>
-      <nav className="jumps" aria-label="Kinds of match">
-        {jumps.map(([id, n, label]) => (
-          <a key={id} href={`#${id}`} onClick={(e) => { e.preventDefault(); document.getElementById(id)?.scrollIntoView(); }}>
-            <b>{n}</b> {label}
-          </a>
-        ))}
-      </nav>
-      <div className="match-grid">
-        <div>
+      <div className="results-layout">
+        <nav className="result-jumps" aria-label="Jump to results">
+          {jumps.map(([id, label, n]) => (
+            <a key={id} href={`#${id}`} onClick={(e) => {
+              // Keep jumps out of the questionnaire’s browser history.
+              e.preventDefault();
+              const group = document.getElementById(id);
+              group?.focus({ preventScroll: true });
+              group?.scrollIntoView();
+            }}>
+              {label} <b>{n}</b><ArrowDown size={15} aria-hidden />
+            </a>
+          ))}
+        </nav>
+        <div className="result-groups">
           <Posted {...p} />
           <Leads
             {...p}
             kind="company"
             list={p.companies}
             title="Companies to email"
-            none={`No companies in ${p.field} within your distance.`}
+            none={`No companies in ${p.field} within your search area.`}
           />
-          {p.projects && (
+          {projects && (
             <Leads
               {...p}
               kind="project"
-              list={p.projects}
-              title="Small businesses to help"
-              none="None within your distance."
+              list={projects}
+              title="Small businesses to pitch"
+              none="No projects in your search area."
             />
           )}
         </div>
-        <aside>
-          <div className="map">
-            <h2>Around you</h2>
-            <Dial list={p.dial} size={260} />
-          </div>
+        <aside className="result-tools">
+          {p.dial.some((point) => point.d !== null) && (
+            <div className="result-map">
+              <h2><Compass size={21} aria-hidden />Around you</h2>
+              <Dial list={p.dial} size={260} />
+            </div>
+          )}
           {p.wide}
         </aside>
       </div>

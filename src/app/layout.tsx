@@ -1,15 +1,12 @@
 import type { Metadata } from "next";
-import { Instrument_Sans } from "next/font/google";
+import { Bricolage_Grotesque, Caveat, DM_Sans } from "next/font/google";
 import Providers from "@/components/Providers";
 import ViewTracker from "@/components/ViewTracker";
 import "./globals.css";
 
-const instrumentSans = Instrument_Sans({
-  variable: "--font-instrument-sans",
-  subsets: ["latin"],
-  style: ["normal", "italic"],
-});
-
+const sans = DM_Sans({ variable: "--font-body", subsets: ["latin"] });
+const display = Bricolage_Grotesque({ variable: "--font-display", subsets: ["latin"] });
+const hand = Caveat({ variable: "--font-hand", weight: "700", subsets: ["latin"] });
 
 export const metadata: Metadata = {
   title: "Internship Nest: internships you can actually get to",
@@ -19,7 +16,7 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en" className={`${instrumentSans.variable}`}>
+    <html lang="en" className={`${sans.variable} ${display.variable} ${hand.variable}`}>
       <body>
         <Providers>{children}</Providers>
         <ViewTracker />

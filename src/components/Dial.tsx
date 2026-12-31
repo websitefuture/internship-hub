@@ -7,7 +7,7 @@ export interface DialPoint {
   d: number | null;
   b: number;
   lim: number;
-  top?: boolean;
+  kind?: "posted" | "company" | "project";
 }
 
 interface DialProps {
@@ -39,8 +39,8 @@ export default function Dial({ list, size }: DialProps) {
       const x = cx + r * Math.cos(th) + j[0];
       const y = cy + r * Math.sin(th) + j[1];
       const lim = c.lim || 15;
-      const col = c.d! <= lim ? "var(--orange)" : c.d! <= lim * 2 ? "var(--ink-3)" : "#454d46";
-      return { key: `${c.label}-${i}`, label: c.label, x, y, col, top: c.top, d: c.d! };
+      const col = c.d! > lim ? "var(--ink-3)" : c.kind === "posted" ? "var(--orange)" : c.kind === "project" ? "var(--lime)" : "var(--sky)";
+      return { key: `${c.label}-${i}`, label: c.label, x, y, col, top: c.kind === "posted", d: c.d! };
     });
 
   return (
@@ -69,7 +69,6 @@ export default function Dial({ list, size }: DialProps) {
           y={cy - rr(b) + 11}
           fontSize={11}
           fill="var(--ink-3)"
-          fontFamily="Instrument Sans"
         >
           {b} mi
         </text>
@@ -83,9 +82,9 @@ export default function Dial({ list, size }: DialProps) {
           cy={p.y.toFixed(1)}
           r={p.top ? 4.6 : 3}
           fill={p.col}
-          opacity={p.top ? 1 : 0.5}
+          opacity={p.top ? 1 : 0.76}
         >
-          <title>{`${p.label}, ${Math.round(p.d)} mi`}</title>
+          <title>{`${p.label}, ${p.d < 10 ? Math.max(0.1, p.d).toFixed(1) : Math.round(p.d)} mi`}</title>
         </circle>
       ))}
       <circle cx={cx} cy={cy} r={4.5} fill="var(--ink)" />

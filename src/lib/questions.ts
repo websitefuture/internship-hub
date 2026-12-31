@@ -8,10 +8,10 @@ export const QUESTIONS: Question[] = [
     s: "",
     type: "one",
     o: [
-      ["5", "Under 5 miles", ""],
+      ["5", "Up to 5 miles", ""],
       ["15", "Up to 15 miles", ""],
       ["30", "Up to 30 miles", ""],
-      ["50", "50 miles or more", ""],
+      ["50", "Up to 50 miles", ""],
     ],
   },
   {

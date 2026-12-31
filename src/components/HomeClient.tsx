@@ -4,12 +4,17 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { signIn, signOut, useSession } from "next-auth/react";
 import type { DialPoint } from "@/components/Dial";
-import { Pin } from "@/components/nest/Brand";
+import { ArrowRight, Download, SlidersHorizontal } from "lucide-react";
+import { Owl } from "@/components/nest/Brand";
+import { Header, type View } from "@/components/nest/Header";
+import "./nest/workspace.css";
 import { Landing } from "@/components/nest/Landing";
 import { Matches, type LeadKind, type PartState } from "@/components/nest/Matches";
 import { PitchPanel } from "@/components/nest/PitchPanel";
 import { Practice } from "@/components/nest/Practice";
 import { Pro } from "@/components/nest/Pro";
+import { Questions } from "@/components/nest/Questions";
+import "./nest/questions.css";
 import { followUpDue, Tracker } from "@/components/nest/Tracker";
 import { aiErrorText, fetchLearned, fetchPitch, forgetReplies, reportReply } from "@/lib/clientApi";
 import { NO_DETAILS, type Details, type EmailContext } from "@/lib/email";
@@ -19,9 +24,8 @@ import { rankWithLearning, type Ranked } from "@/lib/learning";
 import { QUESTIONS } from "@/lib/questions";
 import { radiusMilesForAnswers, SCAN_FREE, SCAN_PRO, searchOsmFromBrowser, slimElements, type OverpassElement } from "@/lib/overpass";
 import { load, save } from "@/lib/storage";
-import type { Answers, GeoResult, Learned, LocationAnswer, Pitch, Question, ReplyResult, RoleKey, ScoredListing, TrackItem, UserProfile } from "@/lib/types";
+import type { Answers, Learned, LocationAnswer, Pitch, Question, ReplyResult, RoleKey, ScoredListing, TrackItem, UserProfile } from "@/lib/types";
 
-type View = "landing" | "auth" | "q" | "res" | "track" | "practice" | "pro";
 type TrackerState = { items: Record<string, TrackItem>; pro: boolean };
 const EMPTY_TRACKER: TrackerState = { items: {}, pro: false };
 // How many websites the AI reads by itself after a search, and per press of "Read more".
@@ -115,7 +119,7 @@ function forStorage(a: Answers): Answers {
 
 export default function HomeClient() {
   const { data: session, status } = useSession();
-  const [view, setView] = useState<View>("landing");
+  const [requestedView, setView] = useState<View>("landing");
   const [user, setUser] = useState<UserProfile | null>(null);
   const [answers, setAnswers] = useState<Answers>({});
   const [qIndex, setQIndex] = useState(0);
@@ -153,18 +157,12 @@ export default function HomeClient() {
   const [reopen, setReopen] = useState("");
   const [practiceId, setPracticeId] = useState("");
   const [now, setNow] = useState(0);
-  const [locMsg, setLocMsg] = useState<{ text: string; err?: boolean } | null>(null);
-  const [geoBusy, setGeoBusy] = useState(false);
   const [computing, setComputing] = useState(false);
-  const [citySearch, setCitySearch] = useState("");
-  const [cityResults, setCityResults] = useState<GeoResult[]>([]);
-  const [cityLoading, setCityLoading] = useState(false);
-  const cityDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const hasList = Boolean(results && user?.lat !== undefined);
+  // History can still contain a previous session's steps after the visitor clears their data.
+  const unavailable = (requestedView === "res" && !hasList && !computing) || (requestedView === "q" && !user);
+  const view = unavailable ? "landing" : requestedView;
 
-  // Real browser history: every navigation (question step, view change) is a real entry, so
-  // the back/forward buttons and the browser's back gesture work like on any other site,
-  // instead of the whole app being invisible to history because it's one client-rendered page.
-  const skipPushRef = useRef(false);
   // useSession() hands back a fresh object on every render, so an effect depending on the
   // session itself re-runs forever: it refetches, setUser renders, the effect fires again.
   // Signing in looked like it did nothing because the page was thrashing. Keyed on the
@@ -180,19 +178,19 @@ export default function HomeClient() {
     setView(nextView);
     window.scrollTo(0, 0);
     if (nextView === "q") setQIndex(nextQIndex);
-    if (!skipPushRef.current) {
-      window.history.pushState({ view: nextView, qIndex: nextQIndex }, "");
-    }
-    skipPushRef.current = false;
+    window.history.pushState({ view: nextView, qIndex: nextQIndex }, "");
   }
 
   useEffect(() => {
     window.history.replaceState({ view: "landing", qIndex: 0 }, "");
     const onPop = (e: PopStateEvent) => {
-      const s = (e.state as { view: View; qIndex: number } | null) || { view: "landing", qIndex: 0 };
-      skipPushRef.current = true;
-      setView(s.view);
-      setQIndex(s.qIndex);
+      // Restore the existing entry directly. The next deliberate navigation still needs its own entry.
+      const s = e.state as { view?: View; qIndex?: number } | null;
+      setView(s?.view ?? "landing");
+      setQIndex(s?.qIndex ?? 0);
+      setQHint("");
+      setOpenFor(null);
+      setQueue([]);
     };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
@@ -537,56 +535,6 @@ export default function HomeClient() {
     });
   }
 
-  function useGeolocation() {
-    if (!navigator.geolocation) {
-      setLocMsg({ text: "This browser can't share a location. Search for a city instead.", err: true });
-      return;
-    }
-    setGeoBusy(true);
-    navigator.geolocation.getCurrentPosition(
-      (p) => {
-        setGeoBusy(false);
-        setAnswer("loc", { lat: p.coords.latitude, lng: p.coords.longitude, label: "your current location", exact: true });
-        setCitySearch("");
-        setCityResults([]);
-        setLocMsg({ text: "Using your current location." });
-      },
-      (e) => {
-        setGeoBusy(false);
-        const m =
-          e.code === 1
-            ? "You blocked location access. Search for a city below instead, it works just as well."
-            : "Couldn't get a location. Search for a city below.";
-        setLocMsg({ text: m, err: true });
-      },
-      { enableHighAccuracy: false, timeout: 10000, maximumAge: 300000 },
-    );
-  }
-
-  function onCityInput(v: string) {
-    setCitySearch(v);
-    if (cityDebounceRef.current) clearTimeout(cityDebounceRef.current);
-    if (v.trim().length < 3) {
-      setCityResults([]);
-      return;
-    }
-    cityDebounceRef.current = setTimeout(() => {
-      setCityLoading(true);
-      fetch(`/api/geocode?q=${encodeURIComponent(v)}`)
-        .then((r) => r.json())
-        .then((data) => setCityResults(data.results || []))
-        .catch(() => setCityResults([]))
-        .finally(() => setCityLoading(false));
-    }, 400);
-  }
-
-  function pickPlace(g: GeoResult) {
-    setAnswer("loc", { lat: g.lat, lng: g.lng, label: g.label, exact: false, town: g.town, countryCode: g.countryCode });
-    setLocMsg({ text: `Using ${g.fullLabel}.` });
-    setCitySearch(g.label);
-    setCityResults([]);
-  }
-
   // The search, separated from the question flow that used to contain it. A returning account
   // with a full set of answers and no saved shortlist needs to run exactly this, and making
   // them press Next through nine questions they had already answered to get there was the
@@ -767,14 +715,14 @@ export default function HomeClient() {
   const dial: DialPoint[] = useMemo(() => {
     if (user?.lat === undefined || user.lng === undefined) return [];
     const lim = radiusMilesForAnswers(answers.max);
-    return [...ranked.posted, ...ranked.company, ...ranked.project].slice(0, 200).map((c) => ({
+    return [...ranked.posted, ...ranked.company, ...(remoteOnly(answers) ? [] : ranked.project)].slice(0, 200).map((c) => ({
       label: c.coldOutreach ? c.company : c.title,
       d: c.d,
       b: c.lat === null || c.lng === null ? 0 : bearing(user.lat!, user.lng!, c.lat, c.lng),
       lim,
-      top: c.kind === "posted",
+      kind: c.kind,
     }));
-  }, [ranked, user, answers.max]);
+  }, [ranked, user, answers]);
 
   function reviewEmails(kind: LeadKind) {
     const rank = { good: 0, possible: 1, long: 2 };
@@ -785,68 +733,34 @@ export default function HomeClient() {
     if (list[0]) openListing(list[0]);
   }
 
-  const hasList = Boolean(results && user?.lat !== undefined);
   const inApp = hasList || items.length > 0;
-  const start = () => go(hasList ? "res" : user ? "q" : "auth");
-  const tabs: [View, string][] = [
-    ["res", "Matches"],
-    ["track", due ? `Tracker (${due} due)` : "Tracker"],
-    ["practice", "Practice"],
-    ["pro", "Nest Pro"],
-  ];
+  const start = () => go(hasList ? "res" : user ? "q" : "auth", firstUnanswered(answers));
 
   return (
     <>
-      <header className="bar">
-        <div className="wrap">
-          <button className="brand" onClick={() => go("landing")} aria-label="Internship Nest home">
-            <Pin /> Internship Nest
-          </button>
-          <nav aria-label="Main" className={inApp ? "tabs" : "tabs few"}>
-            {(inApp ? tabs : tabs.slice(3)).map(([v, label]) => (
-              <button key={v} aria-current={view === v ? "page" : undefined} onClick={() => (v === "res" && !hasList ? start() : go(v))}>
-                {label}
-              </button>
-            ))}
-          </nav>
-          {user ? (
-            <button className="link who" onClick={handleSignOut}>
-              {status === "authenticated" ? "Sign out" : "Clear my data"}
-            </button>
-          ) : (
-            <button className="link who" onClick={() => go("auth")}>
-              Sign in
-            </button>
-          )}
-        </div>
-      </header>
+      <Header key={view} view={view} inApp={inApp} signedIn={status === "authenticated"} guest={Boolean(user)}
+        due={due} go={go} start={start} signOut={handleSignOut} />
 
-      {view === "landing" && <Landing onStart={start} onPro={() => go("pro")} />}
+      {view === "landing" && !computing && <Landing onStart={start} returning={hasList} onPro={() => go("pro")} />}
 
-      {view === "auth" && (
+      {view === "auth" && !computing && (
         <main className="wrap app auth">
-          <h1>Keep your list, or just look around</h1>
-          <div className="auth-two">
-            <section>
-              <h2>With Google</h2>
-              <p>Saved on every device.</p>
-              <button className="gbtn" onClick={() => signIn("google", { callbackUrl: "/?signedin=1" })}>
-                <svg width="17" height="17" viewBox="0 0 48 48" aria-hidden="true">
-                  <path fill="#4285F4" d="M45 24c0-1.6-.1-2.7-.4-4H24v8h12c-.2 2-1.5 5-4.4 7l6.7 5.2C42.2 36.3 45 30.7 45 24z" />
-                  <path fill="#34A853" d="M24 46c5.9 0 10.9-2 14.5-5.3l-6.9-5.4C29.7 36.6 27.1 37.4 24 37.4c-5.7 0-10.6-3.8-12.3-9.1l-7.1 5.5C8.1 41.3 15.4 46 24 46z" />
-                  <path fill="#FBBC05" d="M11.7 28.3c-.5-1.4-.7-2.8-.7-4.3s.3-2.9.7-4.3l-7.1-5.5C3 17.1 2 20.4 2 24s1 6.9 2.6 9.8l7.1-5.5z" />
-                  <path fill="#EA4335" d="M24 10.6c3.2 0 6.1 1.1 8.4 3.3l6.3-6.3C34.9 4 29.9 2 24 2 15.4 2 8.1 6.7 4.6 14.2l7.1 5.5C13.4 14.4 18.3 10.6 24 10.6z" />
-                </svg>
-                Continue with Google
-              </button>
-            </section>
-            <section>
-              <h2>Without an account</h2>
-              <p>Saved in this browser only.</p>
-              <button className="btn" onClick={createProfile}>
-                Continue without an account
-              </button>
-            </section>
+          <Owl size={80} />
+          <h1>Let’s get started</h1>
+          <p>Sign in to keep your list across devices, or stay on this browser as a guest.</p>
+          <div className="auth-actions">
+            <button className="gbtn" onClick={() => signIn("google", { callbackUrl: "/?signedin=1" })}>
+              <svg width="17" height="17" viewBox="0 0 48 48" aria-hidden="true">
+                <path fill="#4285F4" d="M45 24c0-1.6-.1-2.7-.4-4H24v8h12c-.2 2-1.5 5-4.4 7l6.7 5.2C42.2 36.3 45 30.7 45 24z" />
+                <path fill="#34A853" d="M24 46c5.9 0 10.9-2 14.5-5.3l-6.9-5.4C29.7 36.6 27.1 37.4 24 37.4c-5.7 0-10.6-3.8-12.3-9.1l-7.1 5.5C8.1 41.3 15.4 46 24 46z" />
+                <path fill="#FBBC05" d="M11.7 28.3c-.5-1.4-.7-2.8-.7-4.3s.3-2.9.7-4.3l-7.1-5.5C3 17.1 2 20.4 2 24s1 6.9 2.6 9.8l7.1-5.5z" />
+                <path fill="#EA4335" d="M24 10.6c3.2 0 6.1 1.1 8.4 3.3l6.3-6.3C34.9 4 29.9 2 24 2 15.4 2 8.1 6.7 4.6 14.2l7.1 5.5C13.4 14.4 18.3 10.6 24 10.6z" />
+              </svg>
+              Continue with Google
+            </button>
+            <button className="btn" onClick={user ? start : createProfile}>
+              Continue as a guest <ArrowRight size={20} aria-hidden="true" />
+            </button>
           </div>
           <p className="small">
             By continuing you agree to our <Link href="/terms">Terms</Link> and <Link href="/privacy">Privacy Policy</Link>. You need to be at
@@ -857,7 +771,7 @@ export default function HomeClient() {
 
       {computing && (
         <main className="wrap app searching" aria-live="polite">
-          <Pin size={44} />
+          <Owl size={78} />
           <h1>Finding internships near you</h1>
           <div className="scan">
             <i />
@@ -866,94 +780,21 @@ export default function HomeClient() {
       )}
 
       {view === "q" && !computing && (
-        <main className="wrap app q">
-          <div className="prog" role="progressbar" aria-valuemin={1} aria-valuemax={QUESTIONS.length} aria-valuenow={qIndex + 1} aria-label="Question">
-            <i style={{ width: `${((qIndex + 1) / QUESTIONS.length) * 100}%` }} />
-          </div>
-          <div className="q-grid">
-            <div>
-              <h1>{currentQ.t}</h1>
-              {currentQ.s && <p>{currentQ.s}</p>}
-            </div>
-            <div>
-              {currentQ.type === "loc" ? (
-                <div className="loc">
-                  <button className="btn ghost" onClick={useGeolocation}>
-                    {geoBusy ? "Waiting for permission" : "Use my current location"}
-                  </button>
-                  <label htmlFor="citysearch">Or search for a city</label>
-                  <div className="citysearch">
-                    <input id="citysearch" type="text" placeholder="Austin, TX" autoComplete="off" value={citySearch} onChange={(e) => onCityInput(e.target.value)} />
-                    {cityLoading && <p className="small">Searching</p>}
-                    {cityResults.length > 0 && (
-                      <ul>
-                        {cityResults.map((g, idx) => (
-                          <li key={idx}>
-                            <button type="button" onClick={() => pickPlace(g)}>
-                              {g.fullLabel}
-                            </button>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </div>
-                  {(locMsg || answers.loc) && (
-                    <p className={locMsg?.err ? "red" : "green"} role="status">
-                      {locMsg ? locMsg.text : `Using ${answers.loc!.label}.`}
-                    </p>
-                  )}
-                </div>
-              ) : (
-                <div className={`opts${currentQ.o!.length > 5 ? " two" : ""}`}>
-                  {currentQ.o!.map((o) => {
-                    const sel = answers[currentQ.k];
-                    const many = currentQ.type === "many";
-                    const on = many ? ((sel as string[] | undefined) || []).includes(o[0]) : sel === o[0];
-                    return (
-                      <button
-                        key={o[0]}
-                        className={many ? "opt many" : "opt"}
-                        aria-pressed={on}
-                        onClick={() => {
-                          setQHint("");
-                          if (many) toggleMany(currentQ.k, o[0], currentQ.max);
-                          else setAnswer(currentQ.k, o[0] as never);
-                        }}
-                      >
-                        <i aria-hidden="true" />
-                        <span>
-                          {o[1]}
-                          {o[2] && <small>{o[2]}</small>}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-
-              {currentQ.k === "role" && ((answers.role as string[] | undefined) || []).includes("other") && (
-                <label className="other">
-                  What is it?
-                  <input type="text" placeholder="Photography, animals, journalism" autoComplete="off" maxLength={60} value={answers.roleOther || ""} onChange={(e) => setAnswer("roleOther", e.target.value)} />
-                </label>
-              )}
-
-              <div className="cta-row q-nav">
-                {qIndex > 0 && (
-                  <button className="btn ghost" onClick={goBack}>
-                    Back
-                  </button>
-                )}
-                <button className="btn" onClick={goNext} disabled={isAnswerEmpty(currentQ, answers)}>
-                  {qIndex === QUESTIONS.length - 1 ? "See my matches" : "Next"}
-                </button>
-                <span className="small red" role="status">
-                  {qHint}
-                </span>
-              </div>
-            </div>
-          </div>
-        </main>
+        <Questions
+          index={qIndex}
+          answers={answers}
+          disabled={isAnswerEmpty(currentQ, answers)}
+          hint={qHint}
+          onBack={goBack}
+          onNext={goNext}
+          onLocation={(loc) => setAnswer("loc", loc)}
+          onOther={(value) => setAnswer("roleOther", value)}
+          onPick={(key) => {
+            setQHint("");
+            if (currentQ.type === "many") toggleMany(currentQ.k, key, currentQ.max);
+            else setAnswer(currentQ.k, key as never);
+          }}
+        />
       )}
 
       {view === "res" && !computing && results && hasList && (
@@ -982,22 +823,21 @@ export default function HomeClient() {
           onRead={(kind) => void readMore(kind, ranked[kind])}
           onReview={reviewEmails}
           onRetry={(part) => void runPart(part, answers, wide)}
-          onChange={() => go("q", 0)}
           actions={
             <>
-              <button className="btn ghost sm" onClick={() => go("q", 0)}>
-                Change answers
+              <button className="btn ghost sm" aria-label="Change answers" title="Change answers" onClick={() => go("q", 0)}>
+                <SlidersHorizontal size={17} aria-hidden="true" /> <span>Change answers</span>
               </button>
               {everyone.length > 0 && (
-                <button className="btn ghost sm" onClick={() => csvDownload(everyone)}>
-                  Download list
+                <button className="btn ghost sm" aria-label="Download list" title="Download list" onClick={() => csvDownload(everyone)}>
+                  <Download size={17} aria-hidden="true" /> <span>Download list</span>
                 </button>
               )}
             </>
           }
           wide={
             <div className="side-pro">
-              <h2>{wide ? "Wide search is on" : "Search 10x more"}</h2>
+              <h2>{wide ? "Wide search is on" : "Search more businesses"}</h2>
               {!wide && (
                 <button className="btn sm lime" onClick={() => (tracker.pro ? void searchAgain(true) : go("pro"))}>
                   {tracker.pro ? "Run a wide search" : "See Nest Pro"}

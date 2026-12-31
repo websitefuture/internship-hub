@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { AlarmClock, ArrowRight, CheckCheck, ChevronDown, ChevronRight, Clock3, FilePenLine, Inbox, MessageCircle, Send, Trash2 } from "lucide-react";
 import { aiErrorText, fetchFollowUp } from "@/lib/clientApi";
 import { fill, gmail, mailto, type Details } from "@/lib/email";
 import type { ReplyResult, TrackItem } from "@/lib/types";
@@ -34,12 +35,9 @@ function FollowUp({ t, p }: { t: TrackItem; p: Props }) {
 
   if (!p.pro)
     return (
-      <p className="small">
-        {days} days with no reply. One polite follow-up is fine.{" "}
-        <button className="link" onClick={p.onPro}>
-          Nest Pro writes it for you
-        </button>
-      </p>
+      <button className="workspace-link" onClick={p.onPro}>
+        Draft a follow-up with Nest Pro <ArrowRight size={18} aria-hidden="true" />
+      </button>
     );
   if (t.followUp === undefined)
     return (
@@ -62,20 +60,17 @@ function FollowUp({ t, p }: { t: TrackItem; p: Props }) {
         >
           {busy ? "Writing" : "Write a follow-up"}
         </button>
-        <span className="small" role="status">
-          {err || `${days} days with no reply`}
-        </span>
+        <span role="status" className={err ? "red" : undefined}>{err || `${days} days with no reply`}</span>
       </div>
     );
   const subject = `Re: ${t.subject}`;
   const to = p.emailFor(id);
   return (
-    <div className="followup">
+    <div className="track-followup">
       <label>
-        Follow-up
+        Follow-up draft
         <textarea rows={8} value={t.followUp} onChange={(e) => p.onUpdate(id, { followUp: e.target.value })} />
       </label>
-      <p className="serif red">Draft only. Nothing sent.</p>
       <div className="cta-row">
         <a className="btn sm" href={gmail(to, subject, t.followUp)} target="_blank" rel="noopener noreferrer" onClick={() => setOpened(true)}>
           Approve and open in Gmail
@@ -98,21 +93,26 @@ function Row({ t, p }: { t: TrackItem; p: Props }) {
   const cold = t.listing.coldOutreach;
   const due = followUpDue(t, p.now);
   const date = (n?: number) => (n ? new Date(n).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "");
+  const name = cold ? t.listing.company : t.listing.title;
+  const info = [
+    t.project || (cold ? t.listing.category : t.listing.company),
+    t.sentAt && `Sent ${date(t.sentAt)}`,
+    t.followUpSentAt && `Followed up ${date(t.followUpSentAt)}`,
+  ].filter(Boolean);
   return (
     <li>
-      <div className="t-head">
+      <div className="track-entry">
         <div>
           <h3>
-            <button onClick={() => p.onOpen(t)}>{cold ? t.listing.company : t.listing.title}</button>
+            <button onClick={() => p.onOpen(t)}>
+              {name}
+              <ChevronRight size={18} aria-hidden="true" />
+            </button>
           </h3>
-          <p className="small">
-            {t.project || (cold ? t.listing.category : t.listing.company)}
-            {t.sentAt ? ` · sent ${date(t.sentAt)}` : ""}
-            {t.followUpSentAt ? ` · followed up ${date(t.followUpSentAt)}` : ""}
-          </p>
+          {info.length > 0 && <p>{info.join(" · ")}</p>}
         </div>
         {t.status === "draft" ? (
-          <div className="cta-row">
+          <div className="track-actions">
             <button className="btn sm" onClick={() => p.onOpen(t)}>
               Review draft
             </button>
@@ -121,62 +121,86 @@ function Row({ t, p }: { t: TrackItem; p: Props }) {
                 I applied
               </button>
             )}
-            <button className="link" onClick={() => p.onRemove(id)}>
-              Remove
+            <button className="track-remove" title="Remove draft" aria-label={`Remove draft for ${name}`} onClick={() => p.onRemove(id)}>
+              <Trash2 size={18} aria-hidden="true" />
             </button>
           </div>
         ) : (
-          <div className="answers" role="group" aria-label={`How did ${t.listing.company} answer?`}>
-            {(["yes", "no", "none"] as const).map((r) => (
-              <button key={r} aria-pressed={t.status === r} className={r} onClick={() => p.onReply(id, t.status === r ? null : r)}>
-                {r === "yes" ? "Yes" : r === "no" ? "No" : "No reply"}
-              </button>
-            ))}
+          <div className="track-reply" data-reply={t.status}>
+            <select
+              aria-label={`Reply from ${t.listing.company}`}
+              value={t.status}
+              onChange={(e) => p.onReply(id, e.target.value === "sent" ? null : (e.target.value as ReplyResult))}
+            >
+              <option value="sent">{t.status === "sent" ? "Log reply" : "Still waiting"}</option>
+              <option value="yes">Said yes</option>
+              <option value="no">Said no</option>
+              <option value="none">No reply</option>
+            </select>
+            <ChevronDown size={18} aria-hidden="true" />
           </div>
         )}
       </div>
       {cold && due && <FollowUp t={t} p={p} />}
       {t.status === "yes" && (
-        <p className="small">
-          Nice work.{" "}
-          <button className="link" onClick={() => p.onPractice(id)}>
-            Practice the conversation
-          </button>
-        </p>
+        <button className="workspace-link" onClick={() => p.onPractice(id)}>
+          <MessageCircle size={18} aria-hidden="true" /> Practice interview
+        </button>
       )}
     </li>
   );
 }
 
 export function Tracker(p: Props) {
-  const groups: [string, TrackItem[]][] = [
-    ["Follow up now", p.items.filter((t) => followUpDue(t, p.now))],
-    ["Waiting", p.items.filter((t) => t.status === "sent" && !followUpDue(t, p.now))],
-    ["Drafts", p.items.filter((t) => t.status === "draft")],
-    ["Answered", p.items.filter((t) => t.status === "yes" || t.status === "no" || t.status === "none")],
+  if (p.items.length === 0) {
+    return (
+      <main className="wrap app narrow workspace">
+        <div className="workspace-intro">
+          <svg className="workspace-art" aria-hidden="true" viewBox="0 0 212 146" fill="none" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M12 67Q22 66 23 55q1 11 11 12-10 1-11 12-1-11-11-12ZM169 38q13-1 15-16 2 15 15 16-13 2-15 17-2-15-15-17Z" fill="var(--lime)" />
+            <path d="m49 17 4 6 4-6-4-7ZM175 112l4 7 4-7-4-7Z" fill="var(--sky)" />
+            <g transform="rotate(-8 106 78)">
+              <path d="m44 64 54-39a13 13 0 0 1 16 0l54 39v48a11 11 0 0 1-11 11H55a11 11 0 0 1-11-11Z" fill="#c0592c" />
+              <rect x="60" y="30" width="92" height="77" rx="7" fill="var(--ink)" />
+              <path d="M77 49h45M77 60h58M77 71h32" stroke="#6c93bc" strokeWidth="5" />
+              <path d="m44 64 62 36 62-36v48a11 11 0 0 1-11 11H55a11 11 0 0 1-11-11Z" fill="var(--orange)" />
+              <path d="m47 119 51-33q8-5 16 0l51 33q-3 4-8 4H55q-5 0-8-4Z" fill="#ffb76e" />
+              <path d="m51 118 47-31q8-5 16 0l47 31" stroke="#ffd29a" strokeWidth="2.5" />
+            </g>
+          </svg>
+          <h1>Your tracker</h1>
+          <p>Edit an email in your matches to save the draft here and track replies.</p>
+          <button className="btn" onClick={p.onMatches}>
+            Find internships <ArrowRight size={20} aria-hidden="true" />
+          </button>
+        </div>
+      </main>
+    );
+  }
+  const groups: [string, typeof Inbox, string, TrackItem[]][] = [
+    ["Follow up", AlarmClock, "var(--orange)", p.items.filter((t) => followUpDue(t, p.now))],
+    ["Waiting", Clock3, "var(--sky)", p.items.filter((t) => t.status === "sent" && !followUpDue(t, p.now))],
+    ["Drafts", FilePenLine, "var(--amber)", p.items.filter((t) => t.status === "draft")],
+    ["Outcomes", Inbox, "var(--lime)", p.items.filter((t) => t.status === "yes" || t.status === "no" || t.status === "none")],
   ];
   const sent = p.items.filter((t) => t.status !== "draft").length;
   const yes = p.items.filter((t) => t.status === "yes").length;
   return (
-    <main className="wrap app narrow">
-      <header className="app-head">
-        <div>
-          <h1>Tracker</h1>
-          <p>{p.items.length ? `${sent} sent, ${yes} said yes` : ""}</p>
-        </div>
+    <main className="wrap app narrow workspace">
+      <header className="workspace-head">
+        <h1>Your tracker</h1>
+        {sent > 0 && (
+          <p className="track-totals" role="status">
+            <span><Send size={18} aria-hidden="true" /> {sent} sent</span>
+            <span><CheckCheck size={20} aria-hidden="true" /> {yes} said yes</span>
+          </p>
+        )}
       </header>
-      {p.items.length === 0 && (
-        <div className="empty">
-          <p>Emails you write show up here.</p>
-          <button className="btn" onClick={p.onMatches}>
-            Go to matches
-          </button>
-        </div>
-      )}
-      {groups.map(([name, list]) =>
+      {groups.map(([name, Icon, color, list]) =>
         list.length ? (
-          <section className="t-group" key={name}>
+          <section className="track-group" key={name}>
             <h2>
+              <Icon size={22} color={color} aria-hidden="true" />
               {name} <span>{list.length}</span>
             </h2>
             <ul>
