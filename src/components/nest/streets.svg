@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 840" fill="none">
+  <!-- Separate street grids meet at the boulevards and riverbanks. -->
+  <defs>
+    <pattern id="west" width="266" height="165" patternTransform="rotate(-24)" patternUnits="userSpaceOnUse">
+      <path stroke="#353c36" stroke-width="4.5" d="M0 2H266M2 0v165M0 100h266M104 0v165M209 0v165"/>
+      <path stroke="#2b322d" stroke-width="2.5" d="M2 48h207M104 137h162M55 48v52M161 2v98M209 64h57"/>
+    </pattern>
+    <pattern id="south" width="224" height="190" patternUnits="userSpaceOnUse" patternTransform="rotate(-10)">
+      <path stroke="#363d37" stroke-width="4.5" d="M2 0v190M78 0v190M150 0v190M0 2h224M0 91h224"/>
+      <path stroke="#2f352e" stroke-width="2.5" d="M2 47h148M78 143h146M41 91v99M185 2v89"/>
+    </pattern>
+    <pattern id="east" width="248" height="192" patternUnits="userSpaceOnUse" patternTransform="rotate(27)">
+      <path stroke="#343b35" stroke-width="4.5" d="M2 0v192M174 0v192M0 2h248M0 65h248M0 133h248"/>
+      <path stroke="#2f352f" stroke-width="2.5" d="M56 2v131M117 0v192M209 65v68M0 100h56M174 32h74"/>
+    </pattern>
+    <path id="river" d="M1400-120c0 292-190 319-374 442-94 64-94 117-125 218-35 114-125 153-229 188C507 784 524 903 365 965"/>
+    <path id="avenues" d="M-40 402 238 605q31 23 70 16l486-86q64-11 108 0l205 51q45 11 83-5l465-211M-32 815l405-180q58-24 76-81L622-30M390 891 272 636q-13-32-43-43L-24 482M491 892l-25-150q-4-26 28-32l221-39q58-10 100 3l147 48q49 16 94-6l563-258M-90 210l428 313c192 140 266 70 305 309M715 540l35 178M452 21l745 380c66 33 116 121 121 227 4 91 79 199 230 260M823 866c72-101 186-110 251-209l138-271 244-499M1099 282l539 274M1335 809l168-334M113 874 317 45"/>
+  </defs>
+  <path fill="#151915" d="M0 0h1600v840H0z"/>
+  <path fill="url(#west)" d="M0 0h620L441 608 300 630 0 762Z"/>
+  <path fill="url(#south)" d="M620 0h650L896 493 680 840H0v-78l300-132 141-22Z"/>
+  <path fill="url(#east)" d="M1270 0h330v840H680l216-347Z"/>
+
+  <g fill="#233d25" stroke="#333e32" stroke-width="6" stroke-linejoin="round">
+    <path d="m-18 326 119-53 48 109-118 53-54-23Z"/>
+    <path d="M109 741 204 699l41 92-96 43z"/>
+    <path d="M476 580 521 434l115-21 24 135-134 25Z"/>
+    <path d="m1260 632 84 43-69 136-119-61 40-79Z"/>
+    <path d="m1424 261 127 64 59-116V54l-78-40Z"/>
+  </g>
+  <path stroke="#435741" stroke-width="3" d="M1 378c71 3 73-62 107-53m-36 61 46-36M132 771q50 27 84-35M501 503q82 32 103-75M567 531l-20-49M1170 745q53-15 68-47t65-35M1252 685l30 93M1462 256q3-161 122-140t-67 161"/>
+
+  <use href="#river" stroke="#151915" stroke-width="126"/>
+  <use href="#river" stroke="#3e493f" stroke-width="108"/>
+  <use href="#river" stroke="#1f3326" stroke-width="94"/>
+  <use href="#river" stroke="#304944" stroke-width="68"/>
+  <use href="#river" stroke="#12292a" stroke-width="62"/>
+  <path d="M672 731q42-19 86-28-40 18-86 28Z" fill="#314835"/>
+
+  <use href="#avenues" stroke="#131713" stroke-width="14"/>
+  <use href="#avenues" stroke="#474e46" stroke-width="8"/>
+  <path stroke="#171a17" stroke-width="23" d="M-21 673C234 616 250 802 414 810S794 718 975 775c152 48 173 122 459 7l212-86"/>
+  <path stroke="#41493f" stroke-width="14" d="M-21 673C234 616 250 802 414 810S794 718 975 775c152 48 173 122 459 7l212-86"/>
+  <path stroke="#212621" stroke-width="3" d="M-21 673C234 616 250 802 414 810S794 718 975 775c152 48 173 122 459 7l212-86"/>
+</svg>

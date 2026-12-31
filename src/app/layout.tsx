@@ -1,10 +1,10 @@
 import type { Metadata } from "next";
-import { Bricolage_Grotesque, Caveat, DM_Sans } from "next/font/google";
+import { Bricolage_Grotesque, Caveat, Instrument_Sans } from "next/font/google";
 import Providers from "@/components/Providers";
 import ViewTracker from "@/components/ViewTracker";
 import "./globals.css";
 
-const sans = DM_Sans({ variable: "--font-body", subsets: ["latin"] });
+const sans = Instrument_Sans({ variable: "--font-body", subsets: ["latin"] });
 const display = Bricolage_Grotesque({ variable: "--font-display", subsets: ["latin"] });
 const hand = Caveat({ variable: "--font-hand", weight: "700", subsets: ["latin"] });
 

@@ -1,5 +1,7 @@
 /* Shared by the tracker, interview and Nest Pro views. */
 .workspace {
+  --fold-shade: color-mix(in srgb, var(--orange) 60%, var(--paper));
+  --fold-highlight: color-mix(in srgb, var(--orange) 44%, var(--ink));
   overflow-wrap: anywhere;
 }
 .workspace .btn {
@@ -50,7 +52,7 @@
 .workspace-art {
   width: clamp(135px, 30vw, 194px);
   margin-bottom: 18px;
-  filter: drop-shadow(0 0 36px #568bce33);
+  filter: drop-shadow(0 0 36px var(--orange-soft));
 }
 .workspace-intro > p {
   margin: 16px auto 28px;
@@ -321,7 +323,7 @@
   text-align: center;
   padding: clamp(20px, 4vw, 44px);
   border-radius: calc(var(--r) + 8px);
-  background: radial-gradient(ellipse at 75% 0%, #1f3754, transparent 67%), var(--card);
+  background: radial-gradient(ellipse at 75% 0%, color-mix(in srgb, var(--lime) 7%, transparent), transparent 67%), var(--card);
 }
 .upgrade-plane {
   width: min(54%, 155px);
@@ -331,7 +333,7 @@
   font-size: clamp(42px, 6vw, 62px);
 }
 .upgrade-intro h1 span {
-  color: var(--orange-text);
+  color: var(--orange);
 }
 .upgrade-intro p[role="status"] {
   display: flex;
@@ -353,6 +355,9 @@
 }
 .upgrade-intro .btn {
   margin-top: 24px;
+}
+.upgrade-intro .btn.ghost {
+  border-color: var(--ink-3);
 }
 .upgrade-features {
   margin-top: 12px;

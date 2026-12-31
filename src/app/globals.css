@@ -1,22 +1,24 @@
 @import "tailwindcss";
 
 :root {
-  --paper: #0b1120;
-  --card: #141e32;
-  --raise: #1c2940;
-  --ink: #fff9ec;
-  --ink-2: #cfdaeb;
-  --ink-3: #9eafc7;
-  --line: #2b3951;
-  --line-2: #202c42;
-  --orange: #ff914d;
-  --orange-press: #ffab68;
-  --orange-text: #ffab68;
-  --orange-soft: rgba(255, 145, 77, 0.13);
-  --lime: #c9ee80;
-  --lime-soft: rgba(201, 238, 128, 0.1);
-  --sky: #87caff;
-  --no: #ff979d;
+  --paper: #0a0d0b;
+  --card: #141815;
+  --raise: #1b201c;
+  --ink: #f5f7f3;
+  --ink-2: #c7cdc3;
+  --ink-3: #98a199;
+  --line: #2c322d;
+  --line-2: #1d221e;
+  --control-line: #626c64;
+  --orange: #ff4d1c;
+  --on-orange: #1d0e07;
+  --orange-press: #ff6639;
+  --orange-text: #ff7a4a;
+  --orange-soft: rgba(255, 77, 28, 0.13);
+  --lime: #d7ff3f;
+  --lime-soft: rgba(215, 255, 63, 0.1);
+  --sky: #98c6d4;
+  --no: #ff8a97;
   --amber: #ffcf6b;
   --accent-2: var(--orange-text);
   --r: 14px;
@@ -35,7 +37,7 @@ body {
 }
 ::selection {
   color: var(--paper);
-  background: var(--amber);
+  background: var(--lime);
 }
 .wrap {
   width: 100%;
@@ -108,7 +110,7 @@ button, summary {
   border: 1px solid transparent;
   border-radius: var(--r);
   background: var(--orange);
-  color: #211609;
+  color: var(--on-orange);
   font-weight: 700;
   text-align: center;
   line-height: 1.25;
@@ -116,7 +118,7 @@ button, summary {
 }
 .btn:hover {
   background-color: var(--orange-press);
-  color: #211609;
+  color: var(--on-orange);
 }
 .btn:active:not(:disabled), .gbtn:active {
   transform: translateY(2px);
@@ -135,7 +137,7 @@ button, summary {
 .btn.ghost {
   color: var(--ink);
   background: transparent;
-  border-color: #42516c;
+  border-color: var(--control-line);
 }
 .btn.ghost:hover {
   background: var(--raise);
@@ -146,7 +148,7 @@ button, summary {
   color: var(--paper);
 }
 .btn.lime:hover {
-  background: #dcf99f;
+  background: #e1ff72;
 }
 .btn.danger {
   background: #af2c40;
@@ -183,7 +185,7 @@ select {
   width: 100%;
   margin-top: 6px;
   padding: 11px 13px;
-  border: 1.5px solid var(--line);
+  border: 1.5px solid var(--control-line);
   border-radius: var(--r);
   background: var(--paper);
   color: var(--ink);
@@ -205,7 +207,7 @@ select:focus {
 }
 ::placeholder {
   color: var(--ink-3);
-  opacity: 0.75;
+  opacity: 1;
 }
 
 /* Navigation */
@@ -248,19 +250,13 @@ select:focus {
   }
 }
 .wordmark {
-  font: 800 23px/1 var(--font-display), sans-serif;
-  color: var(--ink);
-  white-space: nowrap;
-  letter-spacing: -.028em;
   gap: 8px;
+  color: var(--ink);
+  font: 700 18px/1.2 var(--font-body), sans-serif;
+  letter-spacing: -.02em;
+  white-space: nowrap;
 }
-.owl {
-  flex: none;
-  transition: transform .18s;
-}
-.brand:hover .owl {
-  transform: rotate(-10deg);
-}
+.brand { min-height: 44px; }
 .tabs, .home-nav {
   gap: clamp(22px, 3.2vw, 46px);
   font-weight: 600;
@@ -302,7 +298,7 @@ select:focus {
   justify-content: center;
   gap: 8px;
   border-radius: 12px;
-  border: 1px solid #bacce366;
+  border: 1px solid var(--control-line);
   min-height: 44px;
   padding-inline: 20px;
   font-size: 16px;
@@ -355,12 +351,8 @@ select:focus {
 .foot nav {
   gap: 24px;
 }
-.foot .wordmark {
-  font-size: 19px;
-}
-.foot .owl {
-  width: 32px;
-}
+.foot .wordmark { font-size: 16px; }
+.foot .wordmark svg { width: 20px; }
 
 @media (max-width: 840px) {
   .bar .wrap {
@@ -369,16 +361,6 @@ select:focus {
   }
   .home-bar .wrap {
     min-height: 78px;
-  }
-  .wordmark {
-    font-size: 20px;
-    gap: 5px;
-  }
-  .owl {
-    max-width: 100%;
-  }
-  .wordmark .owl {
-    width: 35px;
   }
   .app-bar .wrap {
     flex-wrap: wrap;
@@ -449,15 +431,13 @@ select:focus {
   }
   .wordmark {
     font-size: 17px;
+    gap: 4px;
   }
   .who {
     padding-inline: 10px;
   }
   .who span {
     display: none;
-  }
-  .wordmark .owl {
-    width: 30px;
   }
 }
 
@@ -479,9 +459,6 @@ select:focus {
 }
 .app.auth {
   max-width: 540px;
-}
-body:has(.auth, .searching) {
-  background: radial-gradient(ellipse at 50% 30%, #142844, transparent 70%), var(--paper);
 }
 .auth p {
   text-wrap: pretty;

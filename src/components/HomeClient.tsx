@@ -5,7 +5,7 @@ import Link from "next/link";
 import { signIn, signOut, useSession } from "next-auth/react";
 import type { DialPoint } from "@/components/Dial";
 import { ArrowRight, Download, SlidersHorizontal } from "lucide-react";
-import { Owl } from "@/components/nest/Brand";
+import { Pin } from "@/components/nest/Brand";
 import { Header, type View } from "@/components/nest/Header";
 import "./nest/workspace.css";
 import { Landing } from "@/components/nest/Landing";
@@ -745,7 +745,7 @@ export default function HomeClient() {
 
       {view === "auth" && !computing && (
         <main className="wrap app auth">
-          <Owl size={80} />
+          <Pin size={66} />
           <h1>Let’s get started</h1>
           <p>Sign in to keep your list across devices, or stay on this browser as a guest.</p>
           <div className="auth-actions">
@@ -771,7 +771,7 @@ export default function HomeClient() {
 
       {computing && (
         <main className="wrap app searching" aria-live="polite">
-          <Owl size={78} />
+          <Pin size={52} />
           <h1>Finding internships near you</h1>
           <div className="scan">
             <i />

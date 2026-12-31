@@ -1,76 +1,122 @@
 .landing {
   overflow: clip;
 }
-.skyline {
+.home-intro {
   position: relative;
   isolation: isolate;
-  color: #fff9eb;
-  background: #021231;
-  min-height: clamp(680px, 100svh, 1080px);
+  min-height: clamp(690px, 100svh, 1050px);
   display: grid;
   justify-items: center;
-  grid-template-rows: 1fr auto 2fr;
-  padding-block: 108px clamp(236px, min(21vw, 38svh), 420px);
+  grid-template-rows: 1fr auto 1.26fr;
+  padding-block: 110px clamp(210px, min(18vw, 32svh), 338px);
 }
-.night-sky, .night-sky picture {
+.neighborhood, .city-plan {
   position: absolute;
   inset: 0;
   pointer-events: none;
 }
-.night-sky {
+.neighborhood {
   z-index: -1;
   overflow: hidden;
 }
-.night-sky picture {
-  top: auto;
-  height: min(96%, max(580px, min(50vw, 82svh)));
-  mask-image: linear-gradient(transparent, black 5%);
+.city-plan {
+  background: url("./streets.svg") center bottom / cover no-repeat;
+  mask-image: radial-gradient(ellipse 70% 82% at 50% 26%, transparent 29%, #0002 55%, #000a 94%);
 }
-.night-sky img {
-  height: 100%;
-  width: 100%;
-}
-.constellation {
-  position: absolute;
-  inset: 12% 6% 39%;
-  max-width: 1580px;
-  margin: auto;
-}
-.constellation::before {
+.neighborhood::after {
   content: "";
   position: absolute;
-  width: 3px;
-  height: 3px;
-  border-radius: 50%;
-  color: #fff9e0aa;
-  box-shadow: 18vw 5vh, 6vw 24vh, 64vw 0, 63vw 31vh, 7vw 35vh, 30vw 1vh, 73vw 9vh, 83vw 34vh, 12vw 13vh;
+  inset: 0;
+  background: linear-gradient(var(--paper), transparent 27%, transparent 89%, var(--paper));
 }
-.constellation svg, .flight {
+.trip {
   position: absolute;
-  color: #ffdf96;
+  z-index: 1;
+  bottom: 4%;
+  left: 50%;
+  width: min(65%, 1070px);
+  height: clamp(172px, 15vw, 240px);
+  transform: translateX(-50%);
 }
-.constellation svg:nth-child(1) { left: 14%; top: 31%; width: 18px; }
-.constellation svg:nth-child(2) { left: 22%; top: 62%; width: 12px; }
-.constellation svg:nth-child(3) { left: 17%; top: 77%; width: 24px; }
-.constellation svg:nth-child(4) { right: 10%; top: 11%; width: 16px; }
-.constellation svg:nth-child(5) { right: 24%; top: 50%; width: 13px; }
-.constellation svg:nth-child(6) { right: 7%; top: 74%; width: 10px; }
-@media (prefers-reduced-motion: no-preference) {
-  .constellation svg:nth-child(odd) {
-    animation: twinkle 5s ease-in-out infinite alternate;
-  }
-  .constellation svg:nth-child(3) { animation-delay: -3s; }
-  .constellation svg:nth-child(5) { animation-delay: -6s; }
+.trail {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  stroke: var(--lime);
+  stroke-width: 3;
+  stroke-dasharray: 10 13;
+  stroke-linecap: round;
 }
-@keyframes twinkle {
-  from { opacity: .6; }
-  to { opacity: 1; }
+.trail path { vector-effect: non-scaling-stroke; }
+.trail path + path { display: none; }
+.origin {
+  position: absolute;
+  left: 0;
+  top: 32.4%;
+  transform: translate(-50%, -100%);
 }
-.flight {
-  width: min(15vw, 235px);
-  top: 32%;
-  left: min(75%, 50% + 460px);
-  color: #ffe5accc;
+.origin > svg {
+  width: clamp(62px, 6.25vw, 100px);
+  margin-bottom: 12px;
+  transform: rotate(-9deg);
+  filter: drop-shadow(1px 5px 0 #040805);
+}
+.origin > span {
+  position: absolute;
+  left: 50%;
+  top: 100%;
+  width: 15px;
+  height: 15px;
+  background: var(--paper);
+  border: 4px solid var(--lime);
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  outline: 8px solid var(--lime-soft);
+}
+.destination {
+  --pin-size: clamp(80px, 8.25vw, 132px);
+  display: flex;
+  align-items: center;
+  position: absolute;
+  bottom: 85.25%;
+  right: calc(-.5 * var(--pin-size));
+  pointer-events: auto;
+  border-radius: 12px;
+}
+.sample-prompt {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-right: calc(-.16 * var(--pin-size));
+  font: 700 clamp(21px, 1.88vw, 29px)/1 var(--font-hand), cursive;
+  transform: rotate(-7deg);
+  white-space: nowrap;
+  transition: color .18s;
+}
+.sample-prompt svg {
+  width: 56px;
+  transform: translateY(8px);
+}
+.end-pin {
+  position: relative;
+  width: var(--pin-size);
+  transition: transform .2s ease-out;
+}
+.destination:is(:hover,:focus-visible) .sample-prompt { color: var(--lime); }
+.destination:is(:hover,:focus-visible) .end-pin { transform: translateY(-5px); }
+.end-pin svg:first-child {
+  width: 100%;
+  height: auto;
+  transform: translateY(9%) rotate(10deg);
+  transform-origin: center 90%;
+  filter: drop-shadow(2px 7px 0 #040805);
+}
+.end-pin svg:last-child {
+  position: absolute;
+  width: 34%;
+  top: 5%;
+  left: 92%;
+  transform: rotate(12deg);
 }
 .intro {
   grid-row: 2;
@@ -92,7 +138,7 @@
   transform: rotate(-2deg);
   font: 700 1.12em/.98 var(--font-hand), cursive;
   letter-spacing: -.04em;
-  color: #ffae63;
+  color: var(--lime);
   white-space: nowrap;
 }
 .intro h1 em svg {
@@ -108,25 +154,25 @@
   font-size: clamp(18px, 1.44vw, 22px);
   font-weight: 450;
   line-height: 1.52;
-  color: #e7effc;
+  color: var(--ink-2);
   text-wrap: balance;
 }
 .landing .start {
   padding-inline: 32px 25px;
   gap: 14px;
-  background: #ff963f;
-  color: #231708;
-  border-top-color: #ffbf72;
-  box-shadow: 0 5px 0 #bc5420, 0 12px 26px #00133255;
+  background: var(--orange);
+  color: var(--on-orange);
+  border-top-color: #ff8f67;
+  box-shadow: 0 5px 0 #a62e0d, 0 12px 26px #0006;
 }
 .landing .start:hover {
   transform: translateY(-2px);
-  background: #ffac56;
-  box-shadow: 0 7px #bc5420, 0 14px 28px #00133255;
+  background: var(--orange-press);
+  box-shadow: 0 7px #a62e0d, 0 14px 28px #00133255;
 }
 .landing .start:active {
   transform: translateY(3px);
-  box-shadow: 0 2px #bc5420;
+  box-shadow: 0 2px #a62e0d;
 }
 .start svg {
   transition: transform .2s;
@@ -211,11 +257,11 @@
   position: absolute;
   inset: -30%;
   z-index: -1;
-  background: radial-gradient(ellipse, #1a375d, transparent 68%);
+  background: radial-gradient(ellipse, #2b351c77, transparent 68%);
 }
 .tour-stage > svg {
   position: absolute;
-  color: #ffe7a8;
+  color: var(--lime);
   right: -16px;
   top: -26px;
 }
@@ -236,25 +282,15 @@
 .route-map {
   position: relative;
   padding: 12px 12px 4px;
-  background: #fff2d9;
+  background: #f4f5e9;
   border-radius: 6px;
-  box-shadow: 0 22px 40px #03091480;
+  box-shadow: 0 22px 40px #0006;
   transform: rotate(3deg);
 }
-.route-map img {
-  width: 100%;
-}
-.postcard {
-  position: relative;
-}
-.postcard > svg {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-}
+.route-map > svg { width: 100%; height: auto; }
 .route-map figcaption {
   font: 700 32px/1.5 var(--font-hand), cursive;
-  color: #172139;
+  color: var(--paper);
 }
 .route-map button {
   display: flex;
@@ -265,15 +301,15 @@
   min-height: 46px;
 }
 .route-map button:hover {
-  color: #a03e0b;
+  color: #b03106;
 }
 .sample-paper {
   padding: clamp(20px, 3vw, 38px);
   color: var(--ink);
   background: var(--card);
-  border: 1px solid #344359;
+  border: 1px solid var(--line);
   border-radius: 24px;
-  box-shadow: 0 18px 32px #02061955;
+  box-shadow: 0 18px 32px #0006;
   transform: rotate(-2deg);
 }
 .hand-note {
@@ -307,7 +343,7 @@
   border-radius: 12px;
   background: var(--raise);
 }
-.example-contact:hover { background: #253859; }
+.example-contact:hover { background: #282f27; }
 .example-contact svg:last-child { margin-left: auto; width: 18px; }
 .sample-paper.draft-sample { transform: rotate(2deg); }
 .draft-sample p:not(.hand-note) { margin-top: 12px; }
@@ -363,18 +399,18 @@
   text-align: center;
   gap: 30px;
 }
-.owl-signoff {
+.pin-signoff {
   display: flex;
   gap: 16px;
   align-items: center;
-  color: var(--amber);
-  filter: drop-shadow(0 0 32px #ffaf502e);
+  color: var(--lime);
+  filter: drop-shadow(0 0 32px #e1581d20);
 }
-.owl-signoff svg:first-child {
+.pin-signoff svg:first-child {
   width: 14px;
   transform: translateY(12px);
 }
-.owl-signoff svg:last-child {
+.pin-signoff svg:last-child {
   width: 20px;
   transform: translateY(-14px);
 }
@@ -382,27 +418,17 @@
 .foot nav button:hover { color: var(--ink); }
 
 @media (max-width: 980px) {
-  .flight { left: 80%; top: 38%; }
+  .home-intro { min-height: clamp(660px, 100svh, 870px); }
   .tour { gap: 42px; }
   .intro p { max-width: 44ch; }
-  .constellation svg:nth-child(5) { right: 10%; }
-  .constellation svg:nth-child(2) { left: 6%; }
-  .constellation::before { opacity: .4; }
+  .trip { width: 75%; }
 }
-@media (min-width: 641px) and (max-width: 980px) {
-  .night-sky picture {
-    left: -5%;
-    right: -5%;
-    height: 62vw;
-  }
-  .constellation svg:nth-child(6) { display: none; }
+@media (min-width: 641px) and (max-width: 1080px) and (max-height: 740px) {
+  .trip { height: 152px; }
 }
 @media (max-width: 840px) {
+  .home-intro { grid-template-rows: 1fr auto 1.6fr; }
   .tour-stage .sample-paper { transform: none; }
-  .constellation svg:nth-child(1) { left: 2%; }
-  .constellation svg:nth-child(4) { right: 3%; }
-  .constellation::before { display: none; }
-  .flight { top: 45%; width: 13vw; left: 84%; }
   .tour {
     grid-template-columns: 1fr;
     max-width: 600px;
@@ -413,41 +439,35 @@
   .step > span:nth-child(2) { padding-top: 3px; }
 }
 @media (max-width: 640px) {
-  .app-bar + .landing .constellation svg:is(:first-child, :nth-child(4)) { display: none; }
-  .skyline {
-    min-height: clamp(690px, 100svh, 910px);
-    padding-block: 116px clamp(218px, 32svh, 300px);
-    background: #01102f;
+  .home-intro {
+    min-height: clamp(634px, 95svh, 900px);
+    padding-block: 108px 274px;
   }
-  .night-sky picture {
-    left: -6%;
-    right: -6%;
-    height: clamp(120%, 270vw, 148%);
-    mask-image: none;
+  .city-plan {
+    background-size: auto 90%;
+    mask-image: radial-gradient(ellipse 84% 68% at 50% 24%, transparent 30%, #0002 58%, #000a);
   }
+  .trip { width: 65%; height: clamp(140px, 17svh, 160px); bottom: 9.5%; }
+  .origin > svg { width: 55px; margin-bottom: 8px; }
+  .origin > span { width: 13px; height: 13px; border-width: 3px; }
+  .destination { --pin-size: 71px; }
+  .sample-prompt { transform: translateY(-11px) rotate(-7deg); }
+  .sample-prompt svg { width: 36px; transform: translateY(6px); }
+  .trail { stroke-width: 2.5; stroke-dasharray: 6 9; }
+  .trail path:first-child { display: none; }
+  .trail path + path { display: block; }
   .intro h1 { font-size: clamp(33px, 10.6vw, 60px); }
   .intro h1 em { font-size: 1.28em; }
   .intro p {
     font-size: 17px;
     margin: 26px auto;
-    max-width: 34ch;
+    max-width: 32ch;
   }
   .intro .start {
     min-height: 54px;
     font-size: 17px;
     padding-inline: 24px;
   }
-  .flight {
-    top: 63%;
-    left: 70%;
-    width: min(25vw, 106px);
-  }
-  .constellation { inset: 10% 3% 29%; }
-  .constellation svg:nth-child(1) { left: 13%; top: 2%; width: 13px; }
-  .constellation svg:nth-child(2), .constellation svg:nth-child(5) { display: none; }
-  .constellation svg:nth-child(3) { left: 7%; top: 80%; width: 15px; }
-  .constellation svg:nth-child(4) { right: 8%; top: 4%; }
-  .constellation svg:nth-child(6) { right: 29%; top: 85%; }
   .route-map { padding: 9px 9px 3px; }
   .route-map figcaption { font-size: 25px; }
   .sample-row { gap: 12px; }
@@ -466,13 +486,21 @@
   .intro p { font-size: 18px; margin: 22px 0; }
 }
 @media (max-width: 640px) and (max-height: 740px) {
-  .skyline { padding-block: 102px 224px; }
-  .flight { top: 65%; width: 72px; }
+  .home-intro { padding-block: 105px 214px; }
+  .trip { height: 121px; bottom: 7%; }
   .intro p { margin: 22px auto; }
 }
-@media (min-width: 501px) and (max-width: 640px) {
-  .night-sky picture { inset-inline: 0; }
-  .flight { top: 59%; left: 75%; }
+@media (max-width: 374px) {
+  .destination { --pin-size: 60px; }
+  .sample-prompt { font-size: 18px; gap: 5px; }
+  .sample-prompt svg { width: 28px; }
+  .origin > svg { width: 49px; }
+  .trip { width: 64%; }
+}
+@media (max-width: 640px) and (max-height: 630px) {
+  .home-intro { min-height: max(566px, 100svh); padding-block: 98px 180px; }
+  .intro p { font-size: 16px; margin-block: 18px; }
+  .trip { height: 90px; bottom: 8%; }
 }
 @media (min-width: 641px) and (max-width: 770px) {
   .intro h1 { font-size: 8.2vw; }

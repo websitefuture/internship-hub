@@ -5,11 +5,11 @@ function PaperPlane() {
     <svg className="upgrade-plane" aria-hidden="true" viewBox="0 0 260 168" fill="none" strokeLinecap="round" strokeLinejoin="round">
       <path d="M4 131c35 17 71 3 72-22 1-22-26-20-26-1 0 22 34 35 81-4" stroke="var(--sky)" strokeDasharray="5 8" strokeWidth="2.5" />
       <path d="M84 67 229 22l-49 116-31-33-23 15-3-36Z" fill="var(--orange)" />
-      <path d="m123 84 106-62-94 70-9 28Z" fill="#bc5223" />
-      <path d="m135 92 14 13-23 15Z" fill="#ffbc75" />
-      <path d="m84 67 145-45-106 62Z" fill="#ffe2aa" />
-      <path d="m135 92 94-70-49 116Z" fill="#ff9a51" />
-      <path d="m229 22-49 116-45-46 94-70L123 84 84 67 229 22Z" stroke="#ffce8c" strokeWidth="2" />
+      <path d="m123 84 106-62-94 70-9 28Z" fill="var(--fold-shade)" />
+      <path d="m135 92 14 13-23 15Z" fill="var(--orange-text)" />
+      <path d="m84 67 145-45-106 62Z" fill="var(--ink)" />
+      <path d="m135 92 94-70-49 116Z" fill="var(--orange)" />
+      <path d="m229 22-49 116-45-46 94-70L123 84 84 67 229 22Z" stroke="var(--fold-highlight)" strokeWidth="2" />
       <path d="M66 20q2 15 15 16-13 2-15 16-2-14-15-16 13-1 15-16ZM225 110q2 10 11 11-9 2-11 12-1-10-10-12 9-1 10-11Z" fill="var(--lime)" />
       <path d="m131 20 4 7 5-7-5-7ZM28 70l4 6 4-6-4-7ZM91 149l3 5 3-5-3-5Z" fill="var(--ink)" />
     </svg>

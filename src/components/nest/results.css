@@ -118,6 +118,9 @@
 .result-sort select:hover {
   color: var(--ink);
 }
+.result-sort select:focus-visible {
+  outline-color: var(--sky);
+}
 .result-empty,
 .result-wait {
   color: var(--ink-2);
@@ -287,18 +290,18 @@ a.result-action:hover {
   font-size: 20px;
 }
 .result-map {
-  background: radial-gradient(ellipse at 50% 56%, #1c3854, var(--card) 72%);
+  background: radial-gradient(ellipse at 50% 56%, color-mix(in srgb, var(--lime) 5%, var(--card)), var(--card) 72%);
 }
 .result-map h2 svg {
-  color: var(--sky);
+  color: var(--orange);
 }
 .result-map > svg {
   display: block;
   margin: 12px auto 0;
   max-width: 100%;
   height: auto;
-  --line: #375273;
-  --line-2: #2b445e;
+  --line: color-mix(in srgb, var(--ink-3) 27%, var(--card));
+  --line-2: color-mix(in srgb, var(--ink-3) 18%, var(--card));
 }
 .result-map text {
   font-family: inherit;
@@ -472,7 +475,7 @@ a.result-action:hover {
   overflow-wrap: anywhere;
 }
 .result-panel::backdrop {
-  background: #030712a8;
+  background: color-mix(in srgb, var(--paper) 72%, transparent);
   backdrop-filter: blur(4px);
 }
 .result-panel .panel-in {

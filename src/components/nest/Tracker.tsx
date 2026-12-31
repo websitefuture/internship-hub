@@ -160,12 +160,12 @@ export function Tracker(p: Props) {
             <path d="M12 67Q22 66 23 55q1 11 11 12-10 1-11 12-1-11-11-12ZM169 38q13-1 15-16 2 15 15 16-13 2-15 17-2-15-15-17Z" fill="var(--lime)" />
             <path d="m49 17 4 6 4-6-4-7ZM175 112l4 7 4-7-4-7Z" fill="var(--sky)" />
             <g transform="rotate(-8 106 78)">
-              <path d="m44 64 54-39a13 13 0 0 1 16 0l54 39v48a11 11 0 0 1-11 11H55a11 11 0 0 1-11-11Z" fill="#c0592c" />
+              <path d="m44 64 54-39a13 13 0 0 1 16 0l54 39v48a11 11 0 0 1-11 11H55a11 11 0 0 1-11-11Z" fill="var(--fold-shade)" />
               <rect x="60" y="30" width="92" height="77" rx="7" fill="var(--ink)" />
-              <path d="M77 49h45M77 60h58M77 71h32" stroke="#6c93bc" strokeWidth="5" />
+              <path d="M77 49h45M77 60h58M77 71h32" stroke="color-mix(in srgb, var(--ink-3) 80%, var(--paper))" strokeWidth="5" />
               <path d="m44 64 62 36 62-36v48a11 11 0 0 1-11 11H55a11 11 0 0 1-11-11Z" fill="var(--orange)" />
-              <path d="m47 119 51-33q8-5 16 0l51 33q-3 4-8 4H55q-5 0-8-4Z" fill="#ffb76e" />
-              <path d="m51 118 47-31q8-5 16 0l47 31" stroke="#ffd29a" strokeWidth="2.5" />
+              <path d="m47 119 51-33q8-5 16 0l51 33q-3 4-8 4H55q-5 0-8-4Z" fill="var(--orange-text)" />
+              <path d="m51 118 47-31q8-5 16 0l47 31" stroke="var(--fold-highlight)" strokeWidth="2.5" />
             </g>
           </svg>
           <h1>Your tracker</h1>

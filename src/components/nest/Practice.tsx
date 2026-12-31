@@ -25,11 +25,11 @@ function Conversation() {
       <path d="m58 120 4 7 4-7-4-7ZM190 66l4 6 4-6-4-6Z" fill="var(--ink)" />
       <g transform="rotate(-6 81 60)">
         <path d="M32 42q0-22 23-22h57q23 0 23 22v21q0 22-23 22H76l-21 15V85Q32 85 32 63Z" fill="var(--sky)" />
-        <path d="M54 43h53M54 59h30" stroke="#245887" strokeWidth="6" />
+        <path d="M54 43h53M54 59h30" stroke="color-mix(in srgb, var(--sky) 28%, var(--paper))" strokeWidth="6" />
       </g>
       <g transform="rotate(6 132 86)">
         <path d="M87 77q0-22 23-22h45q23 0 23 22v16q0 22-23 22v15l-20-15h-25q-23 0-23-22Z" fill="var(--orange)" stroke="var(--paper)" strokeWidth="5" />
-        <path d="M114 85h.1M132 85h.1M150 85h.1" stroke="#733714" strokeWidth="9" />
+        <path d="M114 85h.1M132 85h.1M150 85h.1" stroke="var(--on-orange)" strokeWidth="9" />
       </g>
     </svg>
   );

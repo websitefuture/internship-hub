@@ -36,20 +36,20 @@ function QuestionRoute({ index }: { index: number }) {
       aria-valuetext={`Question ${index + 1} of ${QUESTIONS.length}`}
     >
       <svg aria-hidden="true" viewBox="0 0 96 76">
-        <path d="M11 64Q12 44 33 41L60 32Q81 31 87 64Z" fill="#244257"/>
-        <path d="M58 30V18h6v17ZM30 43l16-16 16 16v23H30Z" fill="#ffcd8b"/>
-        <path d="M62 42h13v24H62z" fill="#d47447"/>
-        <path d="M24 43 45 22h15l20 21H61L45 29 31 43Z" fill="#ec7040"/>
-        <path d="m24 43 21-21 22 21h-7L45 29 31 43Z" fill="#ffa258"/>
-        <path d="M36 46h6v8h-6zM50 47h7v19h-7z" fill="#283650"/>
-        <path d="M66 47h5v8h-5z" fill="#ffe398"/>
-        <circle cx="45" cy="38" r="2.7" fill="#d87946"/>
-        <path d="m7 60 9-16h-5l11-19 10 19h-4l8 16Z" fill="#76bd9b"/>
-        <path d="m7 60 9-16h-5l11-19v35Z" fill="#3d927c"/>
-        <path d="M20 53h3v13h-3Z" fill="#35605b"/>
-        <path d="M65 66a7 7 0 0 1 12-5 8 8 0 0 1 15 5Z" fill="#8abd75"/>
-        <path d="M7 67h87" stroke="#506481" strokeWidth="3" strokeLinecap="round"/>
-        <path d="M34 7q1 6 6 7-5 1-6 7-1-6-6-7 5-1 6-7ZM80 18q1 4 5 5-4 1-5 5-1-4-5-5 4-1 5-5Z" fill="#ffe29a"/>
+        <path d="M11 64Q12 44 33 41L60 32Q81 31 87 64Z" fill="#344532"/>
+        <path d="M58 30V18h6v17ZM30 43l16-16 16 16v23H30Z" fill="#ffe2ab"/>
+        <path d="M62 42h13v24H62z" fill="#ce6a3d"/>
+        <path d="M24 43 45 22h15l20 21H61L45 29 31 43Z" fill="var(--orange)"/>
+        <path d="m24 43 21-21 22 21h-7L45 29 31 43Z" fill="var(--orange-text)"/>
+        <path d="M36 46h6v8h-6zM50 47h7v19h-7z" fill="#32241d"/>
+        <path d="M66 47h5v8h-5z" fill="#fff4b3"/>
+        <circle cx="45" cy="38" r="2.7" fill="#bc5737"/>
+        <path d="m7 60 9-16h-5l11-19 10 19h-4l8 16Z" fill="#a5ce49"/>
+        <path d="m7 60 9-16h-5l11-19v35Z" fill="#628c41"/>
+        <path d="M20 53h3v13h-3Z" fill="#596445"/>
+        <path d="M65 66a7 7 0 0 1 12-5 8 8 0 0 1 15 5Z" fill="var(--lime)"/>
+        <path d="M7 67h87" stroke="#667065" strokeWidth="3" strokeLinecap="round"/>
+        <path d="M34 7q1 6 6 7-5 1-6 7-1-6-6-7 5-1 6-7ZM80 18q1 4 5 5-4 1-5 5-1-4-5-5 4-1 5-5Z" fill="var(--amber)"/>
       </svg>
       <div className="q-steps" aria-hidden="true">
         <b>{!instruction && "Question "}{index + 1} of {QUESTIONS.length}</b>
@@ -59,21 +59,21 @@ function QuestionRoute({ index }: { index: number }) {
         </div>
       </div>
       <svg aria-hidden="true" viewBox="0 0 96 76">
-        <path d="M24 9a10.5 10.5 0 1 0 9 16A12 12 0 0 1 24 9Z" fill="#ffe29a"/>
-        <path d="M43 66V17h22v18h13v31Z" fill="#5374a2"/>
-        <path d="M42 14h24v5H42ZM63 32h16v34H63Z" fill="#41628a"/>
-        <path d="M48 24h5v6h-5zm8 0h5v6h-5zm0 11h5v6h-5zm11 3h6v7h-6Zm0 11h6v6h-6Z" fill="#ffd585"/>
-        <path d="M16 36h37v30H16Z" fill="#7caacf"/>
-        <path d="M21 49h13v17H21zm18 0h9v11h-9Z" fill="#ffe99f"/>
-        <path d="M27 49v17M21 54h13" stroke="#7caacf" strokeWidth="1.5"/>
-        <path d="M16 35h37l4 9H12Z" fill="#ff9863"/>
-        <path d="M22 35h7l-1 9h-9zm15 0h8l2 9h-9Z" fill="#ffefd0"/>
-        <path d="M12 44h45v3H12Z" fill="#d6693c"/>
-        <path d="M79 48h3v18h-3z" fill="#5c8778"/>
-        <path d="M72 45q7-29 16-2c9 20-21 20-16 2Z" fill="#7abd94"/>
-        <path d="M4 66a6 6 0 0 1 10-4 6 6 0 0 1 12 4ZM78 66a8 8 0 0 1 15 0Z" fill="#9cc772"/>
-        <path d="M2 67h92" stroke="#506481" strokeWidth="3" strokeLinecap="round"/>
-        <path d="M79 7q1 6 6 7-5 1-6 7-1-6-6-7 5-1 6-7Z" fill="#ffe29a"/>
+        <path d="M24 9a10.5 10.5 0 1 0 9 16A12 12 0 0 1 24 9Z" fill="var(--amber)"/>
+        <path d="M43 66V17h22v18h13v31Z" fill="#719188"/>
+        <path d="M42 14h24v5H42ZM63 32h16v34H63Z" fill="#47685d"/>
+        <path d="M48 24h5v6h-5zm8 0h5v6h-5zm0 11h5v6h-5zm11 3h6v7h-6Zm0 11h6v6h-6Z" fill="#ffe7a1"/>
+        <path d="M16 36h37v30H16Z" fill="#98b7a5"/>
+        <path d="M21 49h13v17H21zm18 0h9v11h-9Z" fill="#fff2bc"/>
+        <path d="M27 49v17M21 54h13" stroke="#98b7a5" strokeWidth="1.5"/>
+        <path d="M16 35h37l4 9H12Z" fill="var(--orange)"/>
+        <path d="M22 35h7l-1 9h-9zm15 0h8l2 9h-9Z" fill="var(--ink)"/>
+        <path d="M12 44h45v3H12Z" fill="#b53e1e"/>
+        <path d="M79 48h3v18h-3z" fill="#627453"/>
+        <path d="M72 45q7-29 16-2c9 20-21 20-16 2Z" fill="#a5ce49"/>
+        <path d="M4 66a6 6 0 0 1 10-4 6 6 0 0 1 12 4ZM78 66a8 8 0 0 1 15 0Z" fill="var(--lime)"/>
+        <path d="M2 67h92" stroke="#667065" strokeWidth="3" strokeLinecap="round"/>
+        <path d="M79 7q1 6 6 7-5 1-6 7-1-6-6-7 5-1 6-7Z" fill="var(--amber)"/>
       </svg>
     </div>
   );

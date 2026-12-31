@@ -1,41 +1,15 @@
 import { useState } from "react";
-import Image, { getImageProps } from "next/image";
 import Link from "next/link";
 import { ArrowRight, BriefcaseBusiness, Check, ChevronRight, Mail, Plus, Store } from "lucide-react";
-import { Owl, Spark, Wordmark } from "./Brand";
-import town from "./neighborhood.webp";
-import phoneTown from "./neighborhood-mobile.webp";
-import map from "./commute.webp";
+import { Pin, Spark, Wordmark } from "./Brand";
+import { CommuteMap } from "./CommuteMap";
+import { Neighborhood } from "./Neighborhood";
 import "./landing.css";
 
 interface Props {
   onStart: () => void;
   onPro: () => void;
   returning: boolean;
-}
-
-function NightSky() {
-  // Each composition is already encoded for its screen. Fetch only the one we need.
-  const { props } = getImageProps({ src: town, unoptimized: true, alt: "", loading: "eager", fetchPriority: "high" });
-  return (
-    <div className="night-sky" aria-hidden="true">
-      <picture>
-        <source media="(max-width: 640px)" srcSet={phoneTown.src} />
-        <img {...props} alt="" />
-      </picture>
-      <div className="constellation">
-        <Spark /><Spark /><Spark /><Spark /><Spark /><Spark />
-      </div>
-      <svg className="flight" viewBox="0 0 245 158" fill="none">
-        <path d="M3 153c42-9 114-63 77-81-38-18-37 69 57 8l40-34" stroke="currentColor" strokeWidth="2.3" strokeDasharray="6 8" strokeLinecap="round" />
-        <g transform="translate(155 8) rotate(-10 42 32)" stroke="#141f3c" strokeWidth="2.4" strokeLinejoin="round">
-          <path d="M3 18 82 2 46 66 30 38 18 49 21 29Z" fill="#ffbb66" />
-          <path d="m3 18 79-16-51 36 15 28L82 2 21 29Z" fill="#fff3d7"/>
-          <path d="m21 29-3 20M32 38l-14 11" />
-        </g>
-      </svg>
-    </div>
-  );
 }
 
 const steps = [
@@ -49,15 +23,7 @@ function Sample({ step, go }: { step: number; go: (step: number) => void }) {
     <div className="example" key={step}>
       {step === 0 ? (
         <figure className="route-map">
-          <div className="postcard">
-            <Image src={map} unoptimized alt="An illustrated route from home to the shops by the bay" />
-            <svg aria-hidden="true" viewBox="0 0 600 400">
-              <path d="M159 324C168 254 257 269 344 264C430 262 612 265 510 207Q451 178 466 140" fill="none" stroke="#142440" strokeWidth="7" strokeLinecap="round" strokeDasharray="2 16"/>
-              <circle cx="159" cy="324" r="13" stroke="#fff4ce" strokeWidth="5" fill="#0b2343"/>
-              <path d="M466 141c-9-9-30-30-30-50a30 30 0 1 1 60 0c0 20-21 41-30 50Z" fill="#ff7330" stroke="#fff4ce" strokeWidth="5" />
-              <circle cx="466" cy="91" r="11" fill="#fff4ce" />
-            </svg>
-          </div>
+          <CommuteMap />
           <figcaption>
             <button onClick={() => go(1)} aria-label="3 miles to the design studio. See example results">
               3 miles to the studio <ArrowRight aria-hidden="true" />
@@ -95,15 +61,14 @@ function Sample({ step, go }: { step: number; go: (step: number) => void }) {
   );
 }
 
-function Walkthrough() {
-  const [step, setStep] = useState(0);
+function Walkthrough({ step, go }: { step: number; go: (step: number) => void }) {
   return (
     <section className="wrap tour" id="how" tabIndex={-1} aria-labelledby="how-heading">
       <div className="tour-copy">
         <h2 id="how-heading">How it works</h2>
         {steps.map(([title, detail], i) => (
           <button key={title} className="step" aria-pressed={step === i} aria-controls="example"
-            onClick={() => setStep(i)}>
+            onClick={() => go(i)}>
             <span className="step-number">{i + 1}</span>
             <span>{title}{step === i && <span className="step-detail">{detail}</span>}</span>
             <ChevronRight aria-hidden="true" />
@@ -112,7 +77,7 @@ function Walkthrough() {
       </div>
       <div className="tour-stage" id="example" aria-live="polite">
         <Spark /><Spark />
-        <Sample step={step} go={setStep} />
+        <Sample step={step} go={go} />
       </div>
     </section>
   );
@@ -127,11 +92,17 @@ const faq = [
 ];
 
 export function Landing({ onStart, onPro, returning }: Props) {
+  const [step, setStep] = useState(0);
   const action = returning ? "See my matches" : "Get started for free";
+  const showExample = () => {
+    setStep(1);
+    const tour = document.getElementById("how");
+    tour?.focus({ preventScroll: true });
+    tour?.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
+  };
   return (
     <main className="landing">
-      <section className="skyline">
-        <NightSky />
+      <section className="home-intro">
         <div className="intro wrap">
           <h1>
             Find internships{" "}
@@ -144,8 +115,9 @@ export function Landing({ onStart, onPro, returning }: Props) {
           <p>In high school or college? Find local openings and get help emailing companies in your field.</p>
           <button className="btn big start" onClick={onStart}>{action}<ArrowRight aria-hidden="true" /></button>
         </div>
+        <Neighborhood onExample={showExample} />
       </section>
-      <Walkthrough />
+      <Walkthrough step={step} go={setStep} />
       <section className="wrap questions-list" id="faq" tabIndex={-1} aria-labelledby="faq-heading">
         <h2 id="faq-heading">Common questions</h2>
         {faq.map(([title, text], i) => (
@@ -157,7 +129,7 @@ export function Landing({ onStart, onPro, returning }: Props) {
         ))}
       </section>
       <section className="wrap last-stop">
-        <div className="owl-signoff" aria-hidden="true"><Spark /><Owl size={78} /><Spark /></div>
+        <div className="pin-signoff" aria-hidden="true"><Spark /><Pin size={65} /><Spark /></div>
         <h2>What’s near you?</h2>
         <button className="btn big start" onClick={onStart}>{action}<ArrowRight aria-hidden="true" /></button>
       </section>
