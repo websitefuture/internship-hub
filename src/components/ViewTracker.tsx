@@ -1,5 +1,6 @@
 "use client";
 
+import type { Activity } from "@/lib/activity";
 import { useEffect } from "react";
 import { usePathname } from "next/navigation";
 
@@ -48,8 +49,27 @@ function excluded(): boolean {
   }
 }
 
-function send(path: string, referrer: string, utm: string | null) {
-  const body = JSON.stringify({ path, referrer, utm, device: deviceId() });
+export function trackActivity(event: Activity) {
+  if (excluded()) return;
+  try {
+    send({ event, id: crypto.randomUUID() });
+  } catch {
+    // Never block a student if analytics are unavailable.
+  }
+}
+
+// A blocked pop-up is not an opened draft. Detach the opener before navigating.
+export function openGmailDraft(href: string) {
+  const tab = window.open("about:blank", "_blank");
+  if (!tab) return false;
+  tab.opener = null;
+  tab.location.replace(href);
+  trackActivity("gmail_opened");
+  return true;
+}
+
+function send(data: { event: Activity; id: string } | { path: string; referrer: string; utm: string | null }) {
+  const body = JSON.stringify({ ...data, device: deviceId() });
   try {
     if (!navigator.sendBeacon?.("/api/track", new Blob([body], { type: "application/json" }))) {
       void fetch("/api/track", { method: "POST", body, keepalive: true, headers: { "Content-Type": "application/json" } });
@@ -82,9 +102,9 @@ export default function ViewTracker() {
     let seen = false;
     let touched = false;
     const maybeSend = () => {
-      if (seen && touched && !sent && document.visibilityState === "visible") {
+      if (!excluded() && seen && touched && !sent && document.visibilityState === "visible") {
         sent = true;
-        send(pathname, referrer, utm);
+        send({ path: pathname, referrer, utm });
       }
     };
     const arm = () => {

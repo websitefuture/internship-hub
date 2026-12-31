@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import type { ActivityRecord } from "@/lib/activity";
 import OwnVisits from "@/components/OwnVisits";
 import StatsChart from "@/components/StatsChart";
 import {
@@ -13,6 +14,7 @@ import {
   period,
   regionName,
   series,
+  activityCounts,
   totals,
   visitorRows,
   type HistoryDay,
@@ -63,6 +65,7 @@ function Panel({ title, rows, note }: { title: string; rows: Row[]; note?: strin
 
 export default function StatsDashboard(props: {
   views: View[];
+  activity: ActivityRecord[];
   history: HistoryDay[];
   nest: number;
   today: string;
@@ -72,6 +75,7 @@ export default function StatsDashboard(props: {
 }) {
   const { history, nest, today } = props;
   const [views, setViews] = useState(props.views);
+  const [activity, setActivity] = useState(props.activity);
   const [range, setRange] = useState(props.range);
   const [metric, setMetric] = useState(props.metric);
 
@@ -82,11 +86,13 @@ export default function StatsDashboard(props: {
   };
   const removed = (ids: string[]) => {
     const gone = new Set(ids);
+    setActivity(v => v.filter(r => !gone.has(r.visitor)));
     setViews((v) => v.filter((r) => !gone.has(r.visitor)));
   };
 
-  const firstDay = history[0]?.day ?? (views[0] ? dayOf(views[0].at) : today);
+  const firstDay = [history[0]?.day, views[0] && dayOf(views[0].at), activity[0] && dayOf(activity[0].at), today].filter(Boolean).sort()[0];
   const w = period(range, today, firstDay);
+  const counts = activityCounts(activity, w.start, w.end);
   const now = totals(views, history, w.start, w.end);
   const prev = totals(views, history, w.prevStart, w.prevEnd);
   const pts = series(range, views, history, w.start, w.end);
@@ -133,6 +139,12 @@ export default function StatsDashboard(props: {
           Showing {metric === "visitors" ? "visitors" : "page views"} for {label.toLowerCase()}. Move your cursor over the chart (or drag a finger on a phone) to see each day&apos;s numbers.
           {partly && " Days before Oct 15 come from Vercel and count visitors once per day."}
         </p>
+      </section>
+
+      <section className="st-card st-activity" aria-label="Student activity">
+        {counts.map(({ key, label, count }) => (
+          <div key={key}><span className="st-label">{label}</span><strong className="st-value">{fmt(count)}</strong></div>
+        ))}
       </section>
 
       <OwnVisits rows={visitorList} rangeLabel={label} onRemoved={removed} />

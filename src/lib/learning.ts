@@ -1,4 +1,4 @@
-import type { Learned, Pitch, ScoredListing } from "./types";
+import type { Learned, ScoredListing } from "./types";
 
 // Turns reported replies into ranking. Two signals:
 // - this exact business: a yes here is the strongest thing the site can know, so it goes first;
@@ -14,9 +14,7 @@ export interface Ranked extends ScoredListing {
   tagNote: string;
 }
 
-const FIT_POINTS: Record<Pitch["fit"], number> = { good: 12, possible: 2, long: -15 };
-
-export function rankWithLearning(list: ScoredListing[], learned: Learned | null, pitches: Record<string, Pitch>): Ranked[] {
+export function rankWithLearning(list: ScoredListing[], learned: Learned | null): Ranked[] {
   const all = Object.values(learned?.tags ?? {}).reduce((a, t) => ({ yes: a.yes + t.yes, total: a.total + t.total }), { yes: 0, total: 0 });
   const average = all.total ? all.yes / all.total : 0;
   const reachable = (c: ScoredListing) => !c.coldOutreach || Boolean(c.websiteUrl || c.phone || c.contactEmail);
@@ -34,8 +32,6 @@ export function rankWithLearning(list: ScoredListing[], learned: Learned | null,
           if (tag.yes > 0) tagNote = `${tag.yes} of ${tag.total} ${c.category.toLowerCase()} replies reported so far were a yes`;
         }
         if (here && !here.yes) points -= Math.min(15, here.total * 5);
-        const p = pitches[c.id];
-        if (p) points += FIT_POINTS[p.fit];
       }
       return { ...c, base: c.s, s: Math.max(1, Math.min(100, Math.round(c.s + points))), yesHere: here?.yes ?? 0, tagNote };
     })

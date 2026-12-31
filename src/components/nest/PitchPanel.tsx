@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
-  ArrowRight, ArrowUpRight, BriefcaseBusiness, Check, CheckCircle2, ChevronDown,
+  ArrowUpRight, BriefcaseBusiness, Check, CheckCircle2, ChevronDown,
   Copy, Globe, LoaderCircle, Mail, PenLine, Phone, X,
 } from "lucide-react";
+import { openGmailDraft } from "@/components/ViewTracker";
 import { aiErrorText, ApiError, sendEmail } from "@/lib/clientApi";
 import { blanksIn, buildEmail, fill, gmail, mailto, type Details, type EmailContext } from "@/lib/email";
 import type { Pitch, ScoredListing, TrackItem } from "@/lib/types";
@@ -28,12 +29,11 @@ interface Props {
   details: Details;
   context: EmailContext;
   inCalifornia: boolean;
-  queue: [number, number] | null;
+  limit: ReactNode;
   canSend: boolean;
   onConnect?: () => void;
-  onNext: () => void;
   onDetails: (d: Details) => void;
-  onRetry: () => void;
+  onWrite: () => void;
   onSaveDraft: (subject: string, body: string) => void;
   onSent: (subject: string, body: string) => void;
   onClose: () => void;
@@ -65,7 +65,6 @@ export function PitchPanel(p: Props) {
   const listedEmail = c.contactEmail || pitch?.email || "";
   const recipient = address ?? listedEmail;
   const to = recipient.trim();
-  const last = !p.queue || p.queue[0] === p.queue[1];
   const sent = item && item.status !== "draft";
   const site = c.websiteUrl;
 
@@ -76,8 +75,12 @@ export function PitchPanel(p: Props) {
   }
   function approve(href: string) {
     p.onSaveDraft(subject, body);
+    if (href.startsWith("mailto:")) window.open(href, "_self", "noopener");
+    else if (!openGmailDraft(href)) {
+      setNote("Allow pop-ups to open your draft in Gmail.");
+      return;
+    }
     setOpened(true);
-    window.open(href, href.startsWith("mailto:") ? "_self" : "_blank", "noopener");
   }
   async function send() {
     setSending(true);
@@ -85,7 +88,7 @@ export function PitchPanel(p: Props) {
     try {
       await sendEmail(to, subject, body);
       p.onSent(subject, body);
-      p.onNext();
+      p.onClose();
     } catch (e) {
       const code = e instanceof ApiError ? e.message : "";
       setNote(
@@ -113,18 +116,13 @@ export function PitchPanel(p: Props) {
   }
 
   return (
-    <dialog ref={ref} className="panel result-panel" aria-labelledby="panel-title" onClose={p.onClose} onClick={(e) => e.target === ref.current && ref.current?.close()}>
+    <dialog ref={ref} className="panel result-panel" aria-labelledby="panel-title" onClose={p.onClose} onClick={(e) => e.target === ref.current && p.onClose()}>
       <header className="panel-bar">
         {c.coldOutreach ? <Mail size={20} aria-hidden /> : <BriefcaseBusiness size={20} aria-hidden />}
         <span>
-          {p.queue ? `Email ${p.queue[0]} of ${p.queue[1]}` : c.coldOutreach ? "Company outreach" : "Internship details"}
+          {c.coldOutreach ? "Company outreach" : "Internship details"}
         </span>
-        {!last && (
-          <button className="panel-skip" onClick={p.onNext} aria-label="Skip to the next email">
-            Skip <ArrowRight size={17} aria-hidden />
-          </button>
-        )}
-        <button className="panel-close" onClick={() => ref.current?.close()} aria-label="Close">
+        <button className="panel-close" onClick={p.onClose} aria-label="Close">
           <X size={22} aria-hidden />
         </button>
       </header>
@@ -150,7 +148,7 @@ export function PitchPanel(p: Props) {
             {listedEmail && <a href={`mailto:${listedEmail}`}><Mail size={16} aria-hidden /> {listedEmail}</a>}
           </p>
         )}
-        {c.coldOutreach && (
+        {c.coldOutreach && (!item || pitch) && (
           <section className="read" aria-live="polite">
             {p.loading ? (
               <p className="result-wait">
@@ -184,10 +182,12 @@ export function PitchPanel(p: Props) {
               </>
             ) : (
               <>
-                <p>{p.error || "No pitch yet."}</p>
-                <button className="btn ghost sm" onClick={p.onRetry}>
-                  Try again
-                </button>
+                {p.error && <p role="alert">{p.error}</p>}
+                {p.limit || (
+                  <button className="btn sm lime" onClick={p.onWrite}>
+                    <PenLine size={17} aria-hidden /> {p.error ? "Try again" : "Write an AI pitch"}
+                  </button>
+                )}
               </>
             )}
           </section>
@@ -319,7 +319,7 @@ export function PitchPanel(p: Props) {
                       className="btn sm"
                       onClick={() => {
                         p.onSent(subject, body);
-                        p.onNext();
+                        p.onClose();
                       }}
                     >
                       Yes, I sent it

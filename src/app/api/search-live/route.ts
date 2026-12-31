@@ -4,13 +4,18 @@ import { ADZUNA_COUNTRIES } from "@/lib/jobs";
 import { searchAllSources } from "@/lib/sources";
 import { miles } from "@/lib/geo";
 import { fetchLocalBusinesses, radiusMilesForAnswers } from "@/lib/localBusinesses";
-import { sanitizeElements, type OverpassElement } from "@/lib/overpass";
+import { SCAN_FREE, SCAN_PRO, sanitizeElements, type OverpassElement } from "@/lib/overpass";
+import { allowedRequest } from "@/lib/accountPlan";
+import { brain } from "@/lib/brain";
+import { rankWithLearning } from "@/lib/learning";
+import { protectRows } from "@/lib/lockedResults";
+import { FREE } from "@/lib/plan";
 import { getDriveTimes } from "@/lib/routing";
 import { deadLinks } from "@/lib/linkCheck";
 import { Deadline, KEEPALIVE_MS, SEARCH_BUDGET_MS } from "@/lib/deadline";
 import { highSchoolProof, openTo, postgradOnly, returningOnly } from "@/lib/eligibility";
 import { scoreLive } from "@/lib/scoring";
-import type { Answers, DriveTime, LocationAnswer, RawListing, RoleKey, ScoredListing } from "@/lib/types";
+import type { Answers, DriveTime, Learned, LocationAnswer, RawListing, RoleKey, ScoredListing } from "@/lib/types";
 
 const PRELIM_RADIUS_MILES = 300;
 const PRELIM_CAP = 50;
@@ -36,8 +41,12 @@ export async function POST(req: Request) {
 
   // High-school searches: the business records the student's browser fetched from Overpass
   // (see lib/overpass.ts). Untrusted, so sanitized; absent when the browser's query failed.
+  if (!(await allowedRequest(req, "search", body.usageId, pro === true))) {
+    return NextResponse.json({ error: "allowance" }, { status: 403 });
+  }
   const elements = sanitizeElements(osm);
-  return streamWithKeepAlive(search(answers, loc, deadline, elements, pro === true, cold === true, read === true));
+  const prior = cold && Number.isInteger(body.postedCount) ? Math.max(0, Math.min(FREE.results, body.postedCount)) : 0;
+  return streamWithKeepAlive(search(answers, loc, deadline, elements, pro === true, cold === true, read === true, prior));
 }
 
 // Sends the search result as JSON once it is ready, with a single space before it every
@@ -80,7 +89,7 @@ function streamWithKeepAlive(work: Promise<Response>): Response {
   });
 }
 
-async function search(answers: Answers, loc: LocationAnswer, deadline: Deadline, elements: OverpassElement[] = [], pro = false, cold = false, read = false): Promise<Response> {
+async function search(answers: Answers, loc: LocationAnswer, deadline: Deadline, elements: OverpassElement[] = [], pro = false, cold = false, read = false, prior = 0): Promise<Response> {
   // Reverse-geocode server-side so we always search with a real place name
   // "your current location" (the label from the browser geolocation path) would
   // otherwise be sent straight to the jobs API as junk search text.
@@ -107,7 +116,7 @@ async function search(answers: Answers, loc: LocationAnswer, deadline: Deadline,
 
     let raw: RawListing[] = [];
     try {
-      raw = await fetchLocalBusinesses({ lat: loc.lat, lng: loc.lng, radiusMiles, roles, cityLabel, roleOther: answers.roleOther, deadline, elements });
+      raw = await fetchLocalBusinesses({ lat: loc.lat, lng: loc.lng, radiusMiles, roles, cityLabel, roleOther: answers.roleOther, deadline, elements, scanLimit: pro ? SCAN_PRO : SCAN_FREE });
     } catch {
       return NextResponse.json({ results: [], coverage: true, coldOutreach: true, error: "Search failed" });
     }
@@ -164,9 +173,17 @@ async function search(answers: Answers, loc: LocationAnswer, deadline: Deadline,
     // could only visit in person follow. A listed website or phone is also what lets a student
     // check the business is still there before writing to it.
     const scored = scoreLive(answers, { lat: loc.lat, lng: loc.lng }, capped, driveTimes);
-    const ranked = [...scored.filter(isContactable), ...scored.filter((r) => !isContactable(r))];
+    // Rank once before limiting the list. Writing a pitch can't move another business
+    // across the free boundary. Reply totals take no AI inference.
+    const biz = scored.map(r => r.id).slice(0, 700);
+    const timeout = Math.min(2500, deadline.remaining() - 1000);
+    const learned = biz.length && timeout > 0
+      ? await brain<Learned>("/learned", { biz }, timeout).catch(() => null)
+      : null;
+    const coldRows = rankWithLearning(scored, learned);
+    const ranked = [...coldRows.filter(c => c.kind === "company"), ...coldRows.filter(c => c.kind === "project")];
     return NextResponse.json({
-      results: ranked,
+      results: pro ? ranked : await protectRows(ranked, prior),
       coverage: true,
       coldOutreach: true,
       hsRadiusMiles: radiusMiles,
@@ -259,7 +276,9 @@ async function search(answers: Answers, loc: LocationAnswer, deadline: Deadline,
     // scoreLive falls back to a straight-line estimate per listing
   }
 
-  return NextResponse.json({ town: cityLabel, countryCode, results: shortlist(scoreLive(answers, { lat: loc.lat, lng: loc.lng }, listings, driveTimes), answers), unread, coverage: true });
+  const ranked = shortlist(scoreLive(answers, { lat: loc.lat, lng: loc.lng }, listings, driveTimes), answers)
+    .map(c => ({ ...c, base: c.s, yesHere: 0, tagNote: "" }));
+  return NextResponse.json({ town: cityLabel, countryCode, results: pro ? ranked : await protectRows(ranked, 0), unread, coverage: true });
 }
 
 // Keeps a posting only if it is the work the student picked and somewhere they could get to.

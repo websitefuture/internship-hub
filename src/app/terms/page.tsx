@@ -24,16 +24,20 @@ export default function TermsPage() {
       <p>
         {SITE_NAME} asks you nine questions and returns ranked results: live internship listings from a third-party
         jobs API and employers’ own job boards, and real nearby companies and small businesses drawn from OpenStreetMap
-        that we have <strong>not</strong> seen advertise a role. For those, an AI reads the public website, predicts
+        that we have <strong>not</strong> seen advertise a role. When you request a pitch, AI checks the public website if available, predicts
         whether the place could use a student, and drafts an email you can change and send yourself. Nothing is
         sent until you approve it.
       </p>
 
       <h2>It is free</h2>
       <p>
-        There is no charge today and no payment details are collected. Nest Pro is also free while it is being tested.
-        We plan to charge about $10 a month for it later. If that happens you will be asked first: turning Nest Pro on
-        now does not sign you up for anything.
+        Free includes 3 searches and 2 AI pitches each month, up to 200 businesses scanned per search and the first 5
+        results in full. Nest Pro unlocks all results, more searches and pitches, scans of up to 2,000 businesses,
+        follow-ups after 5 days and mock interviews. The shared daily AI limit applies to both plans.
+      </p>
+      <p>
+        Nest Pro is free during testing. The planned price is $5/month. We collect no payment details, and turning on
+        Pro today does not sign you up for future charges.
       </p>
 
       <h2>Who can use it</h2>

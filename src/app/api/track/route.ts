@@ -1,3 +1,4 @@
+import { EVENT_PREFIX, isActivity } from "@/lib/activity";
 import { createClient } from "@supabase/supabase-js";
 import { auth } from "@/auth";
 import { clientIp, DEVICE_ID_RE, visitorFromDevice, visitorFromRequest } from "@/lib/visitorId";
@@ -68,7 +69,7 @@ export async function POST(req: Request) {
     }
   }
 
-  let body: { path?: unknown; referrer?: unknown; utm?: unknown; device?: unknown };
+  let body: { id?: unknown; event?: unknown; path?: unknown; referrer?: unknown; utm?: unknown; device?: unknown };
   try {
     const raw = await req.text();
     if (raw.length > 2000) return new Response(null, { status: 204 });
@@ -77,13 +78,14 @@ export async function POST(req: Request) {
     return new Response(null, { status: 204 });
   }
 
+  if (!body || (body.event !== undefined && !isActivity(body.event))) return new Response(null, { status: 204 });
   const path = clip(body.path, 200);
-  if (!path || !path.startsWith("/") || path.startsWith("/admin") || path.startsWith("/api")) {
+  if (!body.event && (!path || !path.startsWith("/") || path.startsWith("/admin") || path.startsWith("/api"))) {
     return new Response(null, { status: 204 });
   }
 
   let referrerHost: string | null = null;
-  const ref = clip(body.referrer, 500);
+  const ref = body.event ? null : clip(body.referrer, 500);
   if (ref) {
     try {
       const rh = new URL(ref).host.replace(/^www\./, "");
@@ -105,6 +107,18 @@ export async function POST(req: Request) {
   const deviceRaw = typeof body.device === "string" && DEVICE_ID_RE.test(body.device) ? body.device : null;
   const day = new Date().toISOString().slice(0, 10);
   const visitor = deviceRaw ? visitorFromDevice(deviceRaw) : visitorFromRequest(clientIp(h), ua, day);
+
+  if (body.event) {
+    if (!origin || !host || typeof body.id !== "string" || !DEVICE_ID_RE.test(body.id)) return new Response(null, { status: 204 });
+    // Supabase's existing page-view reports count every row, so keep actions separate.
+    // The unique per-action ID also makes a retransmitted beacon idempotent.
+    const { error } = await supabase.from("user_data").insert({
+      user_email: EVENT_PREFIX + body.id, name: "", updated_at: new Date().toISOString(),
+      results: { event: body.event, visitor },
+    });
+    if (error && error.code !== "23505") console.error("[track] activity insert failed:", error.code);
+    return new Response(null, { status: 204 });
+  }
 
   const row = {
     path,

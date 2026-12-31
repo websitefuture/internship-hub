@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { EVENT_PREFIX } from "@/lib/activity";
 import { auth } from "@/auth";
 import { ownVisitorIds, VISITOR_RE } from "@/lib/visitorId";
 
@@ -30,22 +31,19 @@ export async function POST(req: Request) {
   const device = typeof body.device === "string" ? body.device : null;
   const db = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SECRET_KEY!);
 
+  let ids: string[];
   if (body.action === "remove-mine") {
-    const ids = ownVisitorIds(req.headers, device, FIRST_DAY);
-    if (!ids.length) return NextResponse.json({ removed: 0 });
-    const { data, error } = await db.from("page_views").delete().in("visitor", ids).select("visitor");
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-    return NextResponse.json({ removed: data.length, ids: [...new Set(data.map((r) => r.visitor as string))] });
+    ids = ownVisitorIds(req.headers, device, FIRST_DAY);
+  } else if (body.action === "remove" && typeof body.visitor === "string" && VISITOR_RE.test(body.visitor)) {
+    ids = [body.visitor];
+  } else {
+    return NextResponse.json({ error: "Invalid request" }, { status: 400 });
   }
-
-  if (body.action === "remove") {
-    if (typeof body.visitor !== "string" || !VISITOR_RE.test(body.visitor)) {
-      return NextResponse.json({ error: "Bad visitor" }, { status: 400 });
-    }
-    const { count, error } = await db.from("page_views").delete({ count: "exact" }).eq("visitor", body.visitor);
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-    return NextResponse.json({ removed: count ?? 0 });
-  }
-
-  return NextResponse.json({ error: "Unknown action" }, { status: 400 });
+  if (!ids.length) return NextResponse.json({ removed: 0 });
+  const [views, events] = await Promise.all([
+    db.from("page_views").delete({ count: "exact" }).in("visitor", ids),
+    db.from("user_data").delete({ count: "exact" }).like("user_email", EVENT_PREFIX + "%").in("results->>visitor", ids),
+  ]);
+  if (views.error || events.error) return NextResponse.json({ error: "Cleanup failed" }, { status: 500 });
+  return NextResponse.json({ removed: (views.count ?? 0) + (events.count ?? 0), ids });
 }

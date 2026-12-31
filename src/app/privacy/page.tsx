@@ -26,7 +26,7 @@ export default function PrivacyPage() {
       <ul>
         <li>If you use the site without an account, your answers stay in your own browser.</li>
         <li>If you sign in with Google, your answers, shortlist and tracker are saved so they are there next time.</li>
-        <li>An AI reads company and business websites and writes emails for you to check. It is never given your name, school or contact details.</li>
+        <li>When you request a pitch, AI can read a company’s website and draft an email. It is never given your name, school or contact details.</li>
         <li>We never sell your data, and we do not run advertising trackers.</li>
         <li>
           You can have everything deleted at any time. See <a href="#deletion">Deleting your data</a>.
@@ -40,7 +40,7 @@ export default function PrivacyPage() {
       <p>
         We ask for nothing: no name, no email. Your questionnaire answers and shortlist are stored only in your own
         browser (in <code>localStorage</code>) and are not sent to our database. The same goes for your tracker and the
-        emails you draft. Clearing your browser data removes them.
+        emails you draft, your plan and your monthly search and pitch counts. Clearing your browser data removes them.
       </p>
 
       <h3>Signed in with Google</h3>
@@ -49,7 +49,8 @@ export default function PrivacyPage() {
         your saved answers again; the name is not stored. We do not receive your Google password, and we do not have
         access to your Gmail, contacts, or files. Your questionnaire answers, your generated shortlist and your tracker
         (the businesses you wrote to, the text of those emails, and how each one answered) are saved to our database,
-        keyed to your email address, so they can be restored when you return.
+        keyed to your email address, so they can be restored when you return. We keep your plan and monthly search
+        and pitch counts with your account so they work across devices.
       </p>
 
       <h3>The details in your emails</h3>
@@ -61,7 +62,7 @@ export default function PrivacyPage() {
 
       <h3>What the AI sees</h3>
       <p>
-        When a business is read, our server opens a few pages of its public website and sends that text to an AI model,
+        When you ask for an AI pitch, our server opens a few pages of its public website and sends that text to an AI model,
         along with the business’s name and type and the kind of work you asked for. Whether you are in high school or
         not is included so the email suits you. The email it writes is kept so the next student does not have to
         wait for it. Follow-ups are written from the business’s name and the project idea only. In a mock interview,
@@ -101,7 +102,8 @@ export default function PrivacyPage() {
 
       <h3>Analytics</h3>
       <p>
-        We count page views with our own simple counter. For each view it records the page, the site that linked
+        We count page views, finished searches, AI pitches created, Pro unlock clicks and drafts opened in Gmail.
+        These activity counts exclude your search terms, draft text and recipient. For each view it records the page, the site that linked
         you here, your country, whether you are on a phone or a computer, and which browser or app you used (for
         example Safari or Instagram). To count how many different devices
         visit, your browser keeps a random ID in its storage. It is not linked to your name, email or account, and
@@ -216,7 +218,7 @@ export default function PrivacyPage() {
         </li>
         <li>
           <strong>Signed in</strong>: use the <strong>Delete my saved data</strong> button on the results screen to
-          erase your saved answers, shortlist and tracker from our database, and withdraw the replies you reported
+          erase your saved answers, shortlist, tracker, plan and monthly counts from our database, and withdraw the replies you reported
           from that browser, immediately. You can also email{" "}
           <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a> to request deletion, and we will action it.
         </li>

@@ -3,16 +3,17 @@
 import { useState, type ReactNode } from "react";
 import {
   ArrowDown, ArrowUpRight, ArrowUpDown, BriefcaseBusiness, ChevronDown, ChevronRight,
-  Compass, LoaderCircle, Mail, PenLine, Store,
+  Compass, LoaderCircle, Mail, LockKeyhole, Store,
 } from "lucide-react";
 import Dial, { type DialPoint } from "@/components/Dial";
+import { isFull, isPreview, type Result } from "@/lib/shortlist";
 import type { Ranked } from "@/lib/learning";
 import type { Pitch, TrackItem } from "@/lib/types";
 import "./results.css";
 
 export const STATUS_LABEL: Record<TrackItem["status"], string> = { draft: "Draft saved", sent: "Waiting for a reply", yes: "Said yes", no: "Said no", none: "No reply" };
 export type PartState = "loading" | "done" | "failed";
-export type LeadKind = "company" | "project";
+type LeadKind = "company" | "project";
 
 const PAGE = 8;
 const miles = (d: number | null) => (d === null ? "Remote" : `${d < 10 ? Math.max(0.1, d).toFixed(1) : Math.round(d)} mi`);
@@ -31,10 +32,10 @@ function payLabel(c: Ranked): string {
 interface Props {
   hs: boolean;
   field: string;
-  posted: Ranked[];
-  companies: Ranked[];
+  posted: Result[];
+  companies: Result[];
   // Null when there is nothing to show: a remote-only search, or a field shops can't use help with.
-  projects: Ranked[] | null;
+  projects: Result[] | null;
   postedState: PartState;
   coldState: PartState;
   coverage: boolean;
@@ -43,28 +44,37 @@ interface Props {
   dial: DialPoint[];
   pitches: Record<string, Pitch>;
   reading: Record<string, boolean>;
-  errors: Record<string, string>;
+  firstLocked?: string;
+  unlock: ReactNode;
   tracker: Record<string, TrackItem>;
-  // The businesses the AI has read so far.
-  readIds: string[];
-  batch: Record<LeadKind, { running: boolean; left: number; size: number }>;
   actions: ReactNode;
   wide: ReactNode;
   onOpen: (c: Ranked) => void;
-  onRead: (kind: LeadKind) => void;
-  onReview: (kind: LeadKind) => void;
   onRetry: (part: "posted" | "cold") => void;
 }
 
 // Each row has one large tap target. Where there is also an application link,
 // it sits above the Details target and goes straight to the original posting.
-function ResultRow({ c, p, kind }: { c: Ranked; p: Props; kind: "posted" | LeadKind }) {
+function ResultRow({ c, p, kind }: { c: Result; p: Props; kind: "posted" | LeadKind }) {
   const posted = kind === "posted";
   const title = posted ? c.title : c.company;
+  if (isPreview(c)) {
+    const first = c.id === p.firstLocked;
+    return (
+      <li className={first ? "locked-result first-locked" : "locked-result"}>
+        <div className="result-copy">
+          <h3>{title}</h3>
+          <p>{posted ? c.company : c.category || (kind === "company" ? "Company" : "Small business")}</p>
+        </div>
+        <span className="result-lock"><LockKeyhole size={17} aria-hidden /> Locked</span>
+        {first && <div className="result-unlock">{p.unlock}</div>}
+      </li>
+    );
+  }
   const pitch = p.pitches[c.id];
   const status = p.tracker[c.id]?.status;
   const writing = !posted && !pitch && p.reading[c.id];
-  const primary = posted ? "Details" : writing ? "Writing" : pitch || status ? "Read email" : "Write email";
+  const primary = posted ? "Details" : writing ? "Writing" : pitch || status ? "Read email" : "Details";
   const meta = [posted ? c.company : c.category, miles(c.d), posted && payLabel(c)];
   const score = Math.min(100, Math.round(c.s));
   return (
@@ -122,14 +132,15 @@ function Waiting({ children }: { children: ReactNode }) {
 function Posted(p: Props) {
   const [sort, setSort] = useState(0);
   const [shown, setShown] = useState(PAGE);
-  const list = [...p.posted];
+  const list = p.posted.filter(isFull);
   if (sort === 1) list.sort((a, b) => (a.d ?? 1e9) - (b.d ?? 1e9));
   if (sort === 2) list.sort((a, b) => new Date(b.created ?? 0).getTime() - new Date(a.created ?? 0).getTime());
+  const rows: Result[] = [...list, ...p.posted.filter(isPreview)];
   return (
     <section className="result-group" id="internships" aria-labelledby="h-internships" tabIndex={-1}>
       <div className="group-header">
         <h2 id="h-internships"><BriefcaseBusiness aria-hidden />Internships</h2>
-        {p.postedState === "done" && list.length > 3 && (
+        {p.postedState === "done" && list.length > 3 && list.length === rows.length && (
           <label className="result-sort">
             <ArrowUpDown size={16} aria-hidden />
             <select aria-label="Sort internships by" value={sort} onChange={(e) => setSort(Number(e.target.value))}>
@@ -149,9 +160,9 @@ function Posted(p: Props) {
             Try again
           </button>
         </p>
-      ) : list.length === 0 && p.checking ? (
+      ) : rows.length === 0 && p.checking ? (
         <Waiting>Checking who can apply</Waiting>
-      ) : list.length === 0 ? (
+      ) : rows.length === 0 ? (
         <p className="result-empty">
           {!p.coverage ? "Live listings aren’t available in this region yet."
             : p.hs ? `We couldn’t confirm any ${p.field} openings for high schoolers.`
@@ -161,49 +172,24 @@ function Posted(p: Props) {
         <>
           {p.checking && <Waiting>Checking more postings</Waiting>}
           <ol className="matches">
-            {list.slice(0, shown).map((c) => <ResultRow key={c.id} c={c} p={p} kind="posted" />)}
+            {rows.slice(0, shown).map((c) => <ResultRow key={c.id} c={c} p={p} kind="posted" />)}
           </ol>
-          <More shown={shown} total={list.length} onMore={() => setShown(shown + PAGE * 2)} />
+          <More shown={shown} total={rows.length} onMore={() => setShown(shown + PAGE * 2)} />
         </>
       )}
     </section>
   );
 }
 
-function Leads(p: Props & { kind: LeadKind; list: Ranked[]; title: string; none: string }) {
-  const [shown, setShown] = useState(p.kind === "company" ? PAGE : PAGE / 2);
-  const { running, left, size } = p.batch[p.kind];
-  // Everything the AI has read is always on screen, and what is on screen runs by score.
-  const read = p.list.filter((c) => p.readIds.includes(c.id) && p.pitches[c.id]?.fit !== "long");
-  const visible = Math.max(shown, read.length);
-  const list = [...read, ...p.list.filter((c) => !read.includes(c))].slice(0, visible).sort((a, b) => Number(b.yesHere > 0) - Number(a.yesHere > 0) || b.s - a.s);
-  const ready = read.filter((c) => p.pitches[c.id] && p.pitches[c.id].fit !== "long" && (p.tracker[c.id]?.status ?? "draft") === "draft").length;
-  const error = running ? "" : (p.list.map((c) => p.errors[c.id]).find(Boolean) ?? "");
+function Leads(p: Props & { kind: LeadKind; list: Result[]; title: string; none: string }) {
+  const [shown, setShown] = useState(PAGE);
+  const list = p.list.slice(0, shown);
   const id = p.kind === "company" ? "companies" : "small-businesses";
   const Icon = p.kind === "company" ? Mail : Store;
-  const nextBatch = Math.min(size, left);
   return (
     <section className="result-group" id={id} aria-labelledby={`h-${id}`} tabIndex={-1}>
       <div className="group-header">
         <h2 id={`h-${id}`}><Icon aria-hidden />{p.title}</h2>
-        {p.coldState === "done" && list.length > 0 && (ready > 0 || running || left > 0) && (
-          <div className="draft-actions">
-            {ready > 0 && (
-              <button className="btn sm" onClick={() => p.onReview(p.kind)} aria-haspopup="dialog">
-                Review {ready} {ready === 1 ? "email" : "emails"}
-              </button>
-            )}
-            {(left > 0 || running) && (
-              <button className="btn sm ghost" disabled={running} onClick={() => p.onRead(p.kind)}>
-                {running ? (
-                  <><LoaderCircle className="result-spinner" aria-hidden size={16} /> Writing</>
-                ) : (
-                  <><PenLine size={16} aria-hidden /> Write {nextBatch} {read.length ? "more" : nextBatch === 1 ? "email" : "emails"}</>
-                )}
-              </button>
-            )}
-          </div>
-        )}
       </div>
       {p.coldState === "loading" ? (
         <Waiting>Looking for companies</Waiting>
@@ -218,11 +204,10 @@ function Leads(p: Props & { kind: LeadKind; list: Ranked[]; title: string; none:
         <p className="result-empty">{p.none}</p>
       ) : (
         <>
-          {error && <p className="result-empty" role="status">{error}</p>}
           <ol className="matches">
             {list.map((c) => <ResultRow key={c.id} c={c} p={p} kind={p.kind} />)}
           </ol>
-          <More shown={visible} total={p.list.length} onMore={() => setShown(visible + PAGE * 2)} />
+          <More shown={shown} total={p.list.length} onMore={() => setShown(shown + PAGE * 2)} />
         </>
       )}
     </section>

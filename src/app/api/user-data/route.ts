@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { planKey, readAccountPlan } from "@/lib/accountPlan";
 import { auth } from "@/auth";
 
 const supabase = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SECRET_KEY!);
@@ -13,13 +14,14 @@ export async function GET() {
   const email = session?.user?.email;
   if (!email) return NextResponse.json({ error: "Not signed in" }, { status: 401 });
 
-  const [{ data, error }, tracker] = await Promise.all([
+  const [{ data, error }, tracker, plan] = await Promise.all([
     supabase.from("user_data").select("answers, results").eq("user_email", email).maybeSingle(),
     supabase.from("user_data").select("results").eq("user_email", trackerKey(email)).maybeSingle(),
+    readAccountPlan(email).catch(() => null),
   ]);
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
-  return NextResponse.json({ answers: data?.answers ?? null, results: data?.results ?? null, tracker: tracker.data?.results ?? null });
+  return NextResponse.json({ plan, answers: data?.answers ?? null, results: data?.results ?? null, tracker: tracker.data?.results ?? null });
 }
 
 // Right-to-delete, exposed in the app as "Delete my saved data" and promised in the privacy
@@ -29,7 +31,7 @@ export async function DELETE() {
   const email = session?.user?.email;
   if (!email) return NextResponse.json({ error: "Not signed in" }, { status: 401 });
 
-  const { error } = await supabase.from("user_data").delete().in("user_email", [email, trackerKey(email)]);
+  const { error } = await supabase.from("user_data").delete().in("user_email", [email, trackerKey(email), planKey(email)]);
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
   return NextResponse.json({ ok: true });

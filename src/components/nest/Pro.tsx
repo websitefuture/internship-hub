@@ -1,4 +1,6 @@
-import { ArrowRight, Check, MailCheck, MapPinned, MessagesSquare } from "lucide-react";
+import type { ReactNode } from "react";
+import { ArrowRight, Check, ChevronDown, LockKeyholeOpen } from "lucide-react";
+import { FREE, resetDate, type Allowance } from "@/lib/plan";
 
 function PaperPlane() {
   return (
@@ -16,42 +18,83 @@ function PaperPlane() {
   );
 }
 
-export function Pro({ on, onToggle, onWide, onTracker, onPractice }: { on: boolean; onToggle: () => void; onWide: () => void; onTracker: () => void; onPractice: () => void }) {
-  const parts = [
-    { icon: MapPinned, color: "var(--sky)", text: "Search up to 2,000 nearby businesses for places to email.", action: "Run a wide search", go: onWide },
-    { icon: MailCheck, color: "var(--lime)", text: "Draft a follow-up after five days without a reply. You decide when to send it.", action: "Open tracker", go: onTracker },
-    { icon: MessagesSquare, color: "var(--orange)", text: "Practice five interview questions with AI feedback on each answer.", action: "Practice now", go: onPractice },
+export function UnlockButton({ onClick, disabled }: { onClick: () => void; disabled: boolean }) {
+  return (
+    <button className="btn lime unlock-button" disabled={disabled} onClick={onClick}>
+      <LockKeyholeOpen aria-hidden size={18} /> Unlock with Nest Pro
+    </button>
+  );
+}
+
+export function UnlockOffer({ onClick, disabled }: { onClick: () => void; disabled: boolean }) {
+  return (
+    <div className="unlock-offer">
+      <details>
+        <summary>Free while testing <ChevronDown size={17} aria-hidden /></summary>
+        <p>Nest Pro is free now. The planned price is $5/month.</p>
+        <PlanTable />
+      </details>
+      <UnlockButton onClick={onClick} disabled={disabled} />
+    </div>
+  );
+}
+
+export function Limit({ kind, month, children }: { kind: Allowance; month: string; children: ReactNode }) {
+  return (
+    <div className="plan-limit">
+      <p role="status">You’ve used your {FREE[kind]} free {kind === "search" ? "searches" : "AI pitches"}. They reset on {resetDate(month)} at midnight UTC.</p>
+      {children}
+    </div>
+  );
+}
+
+export function PlanTable() {
+  const rows = [
+    ["Searches per month", FREE.search, "More"],
+    ["Full results", "Top 5", "All"],
+    ["AI pitches per month", FREE.pitch, "More"],
+    ["Businesses scanned", "200", "2,000"],
+    ["Follow-ups", "None", "After 5 days"],
+    ["Mock interviews", "No", "Yes"],
   ];
   return (
-    <main className="wrap app narrow workspace">
+    <table className="plan-table" aria-label="Compare Free and Nest Pro">
+      <thead><tr><th scope="col">Plan</th><th scope="col">Free</th><th scope="col">Nest Pro</th></tr></thead>
+      <tbody>
+        {rows.map(([name, free, pro]) => <tr key={name}>
+          <th scope="row">{name}</th><td>{free}</td><td>{pro}</td>
+        </tr>)}
+      </tbody>
+    </table>
+  );
+}
+
+export function Pro({ on, disabled, onToggle, onWide, onTracker, onPractice }: {
+  on: boolean; disabled: boolean; onToggle: () => void; onWide: () => void; onTracker: () => void; onPractice: () => void;
+}) {
+  return (
+    <main className="wrap app narrow workspace plans">
       <header className="upgrade-intro">
         <PaperPlane />
         <div>
           <h1>Nest <span>Pro</span></h1>
           <p role="status">
-            {on && <Check size={22} aria-hidden="true" />}
-            {on ? "Active and free while we test it" : "Free while we test it"}
+            {on && <Check size={22} aria-hidden />}
+            {on ? "Active · Free while testing" : "Free while testing"}
           </p>
-          <p>No card required. We expect Pro to cost about $10 a month after testing.</p>
-          <button className={on ? "btn ghost" : "btn"} onClick={onToggle}>
-            {on ? "Turn off Nest Pro" : "Turn on Nest Pro"}
-          </button>
+          <p>$5/month after testing. No card required.</p>
+          {on ? <button className="btn" onClick={onWide}>Run a wide search <ArrowRight aria-hidden size={18} /></button>
+            : <UnlockButton disabled={disabled} onClick={onToggle} />}
         </div>
       </header>
-      <ul className="upgrade-features" aria-label="Nest Pro features">
-        {parts.map(({ icon: Icon, color, text, action, go }) => (
-          <li key={action}>
-            <Icon size={26} color={color} aria-hidden="true" />
-            <p>{text}</p>
-            {on && (
-              <button className="workspace-link" onClick={go}>
-                {action} <ArrowRight size={18} aria-hidden="true" />
-              </button>
-            )}
-          </li>
-        ))}
-      </ul>
-      <p className="upgrade-free">Internship listings, basic search and email drafts stay free.</p>
+      <PlanTable />
+      {on && (
+        <div className="plan-actions">
+          <button className="workspace-link" onClick={onTracker}>Open tracker <ArrowRight size={17} aria-hidden /></button>
+          <button className="workspace-link" onClick={onPractice}>Practice now <ArrowRight size={17} aria-hidden /></button>
+          <button className="link" disabled={disabled} onClick={onToggle}>Turn off Nest Pro</button>
+        </div>
+      )}
     </main>
   );
 }

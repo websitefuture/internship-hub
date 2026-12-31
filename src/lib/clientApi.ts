@@ -1,5 +1,5 @@
 import { load, save } from "./storage";
-import type { Learned, Pitch, ReplyResult, ScoredListing } from "./types";
+import type { Pitch, ReplyResult, ScoredListing } from "./types";
 
 export class ApiError extends Error {}
 
@@ -17,8 +17,8 @@ export const aiErrorText = (e: unknown): string =>
       ? "You've reached today's limit for this. It resets at midnight UTC."
       : "The AI didn't answer just then. Try again in a moment.";
 
-export const fetchPitch = (c: ScoredListing, interests: string[], college: boolean, needSite = false) =>
-  post<{ pitch: Pitch | null }>("/api/pitch", { id: c.id, company: c.company, category: c.category, websiteUrl: c.websiteUrl ?? "", interests, college, kind: c.kind === "company" ? "company" : "project", needSite }).then((r) => r.pitch);
+export const fetchPitch = (c: ScoredListing, interests: string[], college: boolean, usageId: string) =>
+  post<{ pitch: Pitch | null }>("/api/pitch", { id: c.id, company: c.company, category: c.category, websiteUrl: c.websiteUrl ?? "", interests, college, kind: c.kind === "company" ? "company" : "project", usageId }).then((r) => r.pitch);
 
 export const sendEmail = (to: string, subject: string, body: string) => post<{ ok: boolean }>("/api/send", { to, subject, body });
 
@@ -33,8 +33,6 @@ export interface InterviewStep {
   total: number;
 }
 export const interviewStep = (b: { company: string; category: string; project: string; turns: { q: string; a: string }[] }) => post<InterviewStep>("/api/interview", b);
-
-export const fetchLearned = (biz: string[]) => post<Learned>("/api/replies", { biz });
 
 // A random id used only to keep one reply per business per browser. The server stores a hash.
 function reporter(): string {

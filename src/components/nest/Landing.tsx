@@ -1,3 +1,4 @@
+import { PlanTable } from "./Pro";
 import { useState } from "react";
 import Link from "next/link";
 import { ArrowRight, BriefcaseBusiness, Check, ChevronRight, Mail, Plus, Store } from "lucide-react";
@@ -88,7 +89,7 @@ const faq = [
   ["What if there are no openings near me?", "You can still find companies in your field to ask about internships and small businesses you could pitch a project to. We list those separately from posted jobs."],
   ["Do I need an account?", "No. Continue as a guest to keep your answers, results and tracker on this browser. Sign in with Google to access them across devices."],
   ["Who sends the emails?", "You do. Edit the AI draft, open it in your email app and send it when you’re ready."],
-  ["Is it free?", "Yes. Search, email drafts and the reply tracker are free. Nest Pro adds a wider business search, follow-ups and interview practice. It’s free during testing, with a planned price of about $10 a month."],
+  ["Is it free?", "Yes. You can also try Nest Pro for free during testing. The planned price is $5/month. No card required."],
 ];
 
 export function Landing({ onStart, onPro, returning }: Props) {
@@ -124,7 +125,7 @@ export function Landing({ onStart, onPro, returning }: Props) {
           <details key={title} name="faq">
             <summary>{title}<Plus aria-hidden="true" /></summary>
             <p>{text}</p>
-            {i === faq.length - 1 && <button className="link" onClick={onPro}>Explore Nest Pro</button>}
+            {i === faq.length - 1 && <><PlanTable /><button className="link" onClick={onPro}>Explore Nest Pro</button></>}
           </details>
         ))}
       </section>

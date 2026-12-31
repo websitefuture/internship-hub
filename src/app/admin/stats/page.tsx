@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import { createClient } from "@supabase/supabase-js";
+import { EVENT_PREFIX, isActivity, type ActivityRecord } from "@/lib/activity";
 import { auth } from "@/auth";
 import { loadInstagram } from "@/lib/instagram";
 import StatsDashboard from "@/components/StatsDashboard";
@@ -25,19 +26,47 @@ async function load() {
   const cols = "at, path, referrer_host, utm_source, country, device, visitor";
   // site and browser exist once sql/page_views.sql has been re-run; read without them until then.
   const readViews = async () => {
-    const full = await db.from("page_views").select(`${cols}, site, browser`).order("at").limit(50000);
-    return full.error ? db.from("page_views").select(cols).order("at").limit(50000) : full;
+    // Supabase caps each response. Stop only at the end, so the latest actions are counted.
+    const rows: View[] = [];
+    let fields = `${cols}, site, browser`;
+    for (;;) {
+      const page = () => db.from("page_views").select(fields).order("id").range(rows.length, rows.length + 999);
+      let result = await page();
+      if (result.error && fields !== cols) {
+        fields = cols;
+        result = await page();
+      }
+      if (result.error) return { data: null, error: result.error };
+      rows.push(...(result.data as unknown as View[]));
+      if (result.data.length < 1000) return { data: rows, error: null };
+    }
   };
-  const [views, history, nest] = await Promise.all([
+  const readActivity = async () => {
+    const rows: ActivityRecord[] = [];
+    for (let offset = 0; ; offset += 1000) {
+      const { data, error } = await db.from("user_data").select("updated_at,results")
+        .like("user_email", EVENT_PREFIX + "%").order("updated_at").order("user_email").range(offset, offset + 999);
+      if (error) return { data: [], error };
+      for (const { updated_at, results } of data) {
+        if (isActivity(results?.event) && typeof results.visitor === "string") {
+          rows.push({ at: updated_at, event: results.event, visitor: results.visitor });
+        }
+      }
+      if (data.length < 1000) return { data: rows, error: null };
+    }
+  };
+  const [views, history, nest, activity] = await Promise.all([
     readViews(),
     db.from("vercel_history").select("day, views, visitors").order("day"),
     db.from("ig_handled").select("comment_id", { count: "exact", head: true }),
+    readActivity(),
   ]);
   return {
     views: (views.data ?? []) as View[],
+    activity: activity.data,
     history: ((history.data ?? []) as HistoryDay[]).filter((d) => d.day < FIRST_TRACKED_DAY),
     nest: nest.count ?? 0,
-    error: views.error?.message ?? history.error?.message ?? null,
+    error: views.error?.message ?? activity.error?.message ?? history.error?.message ?? null,
   };
 }
 
@@ -146,6 +175,7 @@ export default async function StatsPage(props: PageProps<"/admin/stats">) {
       <style>{CSS}</style>
       <StatsDashboard
         views={data.views}
+        activity={data.activity}
         history={data.history}
         nest={data.nest}
         today={dayOf(new Date().toISOString())}
@@ -169,9 +199,8 @@ export default async function StatsPage(props: PageProps<"/admin/stats">) {
 }
 
 const CSS = `
-.st-wrap { --bg:#f4f3ef; --card:#fcfcfb; --line:#e3e1da; --grid:#ecebe6; --ink:#0b0b0b; --ink2:#52514e; --ink3:#7c7a74; --accent:#eb6834; --accent-soft:rgba(235,104,52,.14); --up:#1a7f37; --down:#c0392b;
+.st-wrap { --bg:#111110; --card:#1a1a19; --line:#2c2b29; --grid:#262624; --ink:#fff; --ink2:#c3c2b7; --ink3:#8f8e86; --accent:#e8703f; --accent-soft:rgba(232,112,63,.18); --up:#3fb950; --down:#f07167;
   max-width:1080px; margin:0 auto; padding:28px 16px 64px; color:var(--ink); font:15px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif; }
-@media (prefers-color-scheme: dark) { .st-wrap { --bg:#111110; --card:#1a1a19; --line:#2c2b29; --grid:#262624; --ink:#fff; --ink2:#c3c2b7; --ink3:#8f8e86; --accent:#e8703f; --accent-soft:rgba(232,112,63,.18); --up:#3fb950; --down:#f07167; } }
 .st-wrap h1 { font-size:24px; margin:0; }
 .st-sub { color:var(--ink3); margin:2px 0 0; font-size:13px; }
 .st-err { color:var(--down); }
@@ -183,6 +212,10 @@ const CSS = `
 .st-ranges button.st-on { background:var(--ink); color:var(--card); }
 .st-card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px; margin-bottom:16px; }
 .st-card h2 { font-size:15px; margin:0; }
+.st-activity { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:18px; }
+.st-activity div { display:grid; gap:6px; align-content:space-between; }
+.st-activity .st-value { color:#c4ed73; font-size:26px; }
+@media (max-width:680px) { .st-activity { grid-template-columns:repeat(2,minmax(0,1fr)); } }
 .st-main { padding:0; overflow:hidden; }
 .st-main .st-chart, .st-main .st-note { margin:12px 16px; }
 .st-metrics { display:grid; grid-template-columns:1fr 1fr; border-bottom:1px solid var(--line); }

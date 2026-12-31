@@ -196,6 +196,7 @@ export async function fetchLocalBusinesses(opts: {
   // Records the student's browser already fetched from Overpass (see overpass.ts). When
   // present, the server does not query Overpass at all. Already sanitized by the route.
   elements?: OverpassElement[];
+  scanLimit?: number;
 }): Promise<RawListing[]> {
   const groups = filterGroups(opts.roles, opts.roleOther);
   const uniqueFilters = groups.flat();
@@ -213,7 +214,7 @@ export async function fetchLocalBusinesses(opts: {
     // late retry can come out shorter, which is the point of the budget.
     return queryOverpass(
       tierTimeoutMs,
-      (ms) => buildQuery(opts.lat, opts.lng, radiusMiles, groups, ms),
+      (ms) => buildQuery(opts.lat, opts.lng, radiusMiles, groups, ms, opts.scanLimit),
       (ms) => {
         const capped = budgetFor(ms, opts.deadline);
         if (!opts.deadline) return capped;
@@ -248,7 +249,7 @@ export async function fetchLocalBusinesses(opts: {
   // than the "search failed" message the results screen knows how to show.
   const canAffordRetry = () =>
     !opts.deadline || opts.deadline.remaining() - SAFETY_MARGIN_MS - NOMINATIM_RESERVE_MS - RETRY_WAIT_MS >= MIN_RETRY_QUERY_MS;
-  const cacheKey = `${opts.lat.toFixed(2)},${opts.lng.toFixed(2)},${opts.radiusMiles},${uniqueFilters.join("|")}`;
+  const cacheKey = `${opts.scanLimit ?? 200},${opts.lat.toFixed(2)},${opts.lng.toFixed(2)},${opts.radiusMiles},${uniqueFilters.join("|")}`;
   const cached = businessCache.get(cacheKey);
 
   let elements: OverpassElement[];

@@ -65,7 +65,7 @@ export default function OwnVisits({
         const n = r.removed ?? 0;
         if (n) {
           onRemoved(r.ids ?? []);
-          setMessage(`Removed ${views(n)} made from this device. It won't be counted again.`);
+          setMessage(`Removed ${n} activity ${n === 1 ? "record" : "records"} from this device. It won't be counted again.`);
         }
       })
       .catch(() => {});

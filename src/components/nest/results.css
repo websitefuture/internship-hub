@@ -4,7 +4,17 @@
   border: 0;
   padding-bottom: 32px;
 }
-.results :is(.app-head .cta-row, .draft-actions) {
+.side-pro p { margin-block: 12px; font-size: 16px; color: var(--ink-2); }
+.side-pro .unlock-offer .btn { margin: 0; font-size: 15px; padding-inline: 10px; }
+.side-pro .unlock-offer .plan-table { font-size: 14px; overflow-wrap: anywhere; }
+.side-pro .unlock-offer { margin-top: 12px; }
+.results .first-locked:has(details[open]) .result-unlock { grid-column: 1 / -1; }
+.results .first-locked:has(details[open]) .result-lock { display: inline-flex; }
+.results .first-locked:has(details[open]) .unlock-offer details { max-width: 500px; width: 100%; margin-inline: auto; }
+@media (max-width: 680px) {
+  .results .matches .first-locked { row-gap: 8px; }
+}
+.results .app-head .cta-row {
   display: flex;
   flex-wrap: wrap;
   gap: 10px;
@@ -391,7 +401,7 @@ a.result-action:hover {
   .result-group + .result-group {
     margin-top: 32px;
   }
-  .results :is(.app-head .cta-row, .draft-actions) {
+  .results .app-head .cta-row {
     gap: 8px;
   }
   .results .group-header {
@@ -689,4 +699,38 @@ a.result-action:hover {
   .result-panel .l-row {
     gap: 8px;
   }
+}
+.results .matches .locked-result {
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto;
+  row-gap: 16px;
+  background: var(--paper);
+}
+.results .matches .locked-result .result-copy { grid-row: auto; }
+.locked-result h3 { color: var(--ink-2); }
+.result-lock {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-weight: 550;
+  color: var(--ink-3);
+}
+.results .matches .first-locked {
+  border-top: 1px solid color-mix(in srgb, var(--lime) 25%, transparent);
+  background: color-mix(in srgb, var(--lime) 5%, var(--card));
+}
+.first-locked .result-lock { color: var(--lime); }
+.result-unlock { grid-column: 1/-1; }
+.result-unlock .btn { padding: 12px 18px; font-size: 16px; }
+.usage-summary { display: grid; gap: 8px; margin-block: 14px; color: var(--ink-2); }
+.usage-summary span { display: flex; justify-content: space-between; }
+.usage-summary b { color: var(--lime); }
+@media (min-width: 681px) {
+  .results .matches .first-locked { grid-template-columns: minmax(0, 1fr) auto; }
+  .first-locked .result-lock { display: none; }
+  .result-unlock { grid-column: 2; }
+}
+@media (max-width: 680px) {
+  .result-unlock .btn { width: 100%; }
+  .result-lock { font-size: 14px; }
 }

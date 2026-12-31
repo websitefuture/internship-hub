@@ -4,6 +4,34 @@
   --fold-highlight: color-mix(in srgb, var(--orange) 44%, var(--ink));
   overflow-wrap: anywhere;
 }
+.unlock-offer { display: grid; gap: 8px; }
+.unlock-offer details > summary {
+  cursor: pointer;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: 15px;
+  line-height: 1.4;
+  min-height: 32px;
+  color: var(--ink-2);
+  font-weight: 550;
+}
+.unlock-offer details > summary::-webkit-details-marker { display: none; }
+.unlock-offer summary:hover { color: var(--lime); }
+.unlock-offer details[open] svg { transform: rotate(180deg); }
+.unlock-offer details[open] p { margin-top: 10px; }
+.unlock-offer .plan-table { font-size: 15px; }
+.unlock-offer td, .unlock-offer th { padding-block: 11px; }
+.plan-limit .unlock-offer { width: min(100%, 440px); }
+.plan-limit .unlock-offer .btn { min-height: 48px; font-size: 16px; }
+.plan-limit .unlock-offer:not(:has(details[open])) { width: min(100%, 310px); }
+.result-panel .unlock-offer details { border: 0; padding: 0; margin: 0; }
+.result-panel .unlock-offer details > summary { width: 100%; }
+@media (max-width: 680px) {
+  .plan-limit .unlock-offer:not(:has(details[open])) { width: 100%; }
+}
 .workspace .btn {
   gap: 10px;
 }
@@ -356,28 +384,6 @@
 .upgrade-intro .btn {
   margin-top: 24px;
 }
-.upgrade-intro .btn.ghost {
-  border-color: var(--ink-3);
-}
-.upgrade-features {
-  margin-top: 12px;
-}
-.upgrade-features li {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: start;
-  gap: 4px 16px;
-  border-bottom: 1px solid var(--line);
-  padding-block: 22px;
-}
-.upgrade-features button {
-  grid-column: 2;
-}
-.upgrade-free {
-  margin-top: 24px;
-  color: var(--ink-2);
-  text-wrap: pretty;
-}
 @media (min-width: 680px) {
   .upgrade-intro {
     grid-template-columns: 3fr 2fr;
@@ -396,17 +402,70 @@
   .upgrade-intro p + p {
     margin-left: 0;
   }
-  .upgrade-features li {
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    align-items: center;
-    column-gap: 20px;
-    padding-inline: 8px;
-    font-size: 18px;
-  }
-  .upgrade-features button {
-    grid-column: 3;
-  }
-  .upgrade-free {
-    text-align: center;
-  }
+
+}
+.plan-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  text-align: center;
+  font-size: clamp(15px, 2vw, 17px);
+  margin-block: 20px;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+}
+.plan-table :is(td, th) {
+  padding: 15px 6px;
+  border-bottom: 1px solid var(--line);
+}
+.plan-table thead th {
+  color: var(--ink);
+  font-family: var(--font-display), sans-serif;
+  font-size: 1.15em;
+}
+.plan-table th:first-child {
+  width: 42%;
+  text-align: left;
+  padding-left: 0;
+}
+.plan-table tbody th {
+  color: var(--ink-2);
+  font-weight: 500;
+}
+.plan-table :is(td, th):last-child {
+  width: 32%;
+  color: var(--lime);
+  font-weight: 650;
+  background: color-mix(in srgb, var(--lime) 5%, transparent);
+}
+.plan-table thead th:last-child { border-radius: 12px 12px 0 0; }
+.plan-table tbody tr:last-child td:last-child { border-radius: 0 0 12px 12px; }
+.plan-table tbody tr:last-child > * { border: 0; }
+.plan-actions {
+  display: flex;
+  gap: 14px 26px;
+  align-items: center;
+  flex-wrap: wrap;
+  padding-top: 12px;
+}
+.plan-actions .link { color: var(--ink-2); }
+.plan-limit {
+  display: grid;
+  justify-items: start;
+  gap: 16px;
+  margin-block: 16px;
+  text-align: left;
+  color: var(--ink);
+  font-size: 16px;
+}
+.plan-limit p { margin: 0; }
+.plan-error { color: var(--orange-text); padding-block: 16px; }
+@media (max-width: 679px) {
+  .plans.app { padding-top: 20px; }
+  .plans .upgrade-plane { width: 96px; margin-bottom: 2px; }
+  .plans .upgrade-intro h1 { font-size: 38px; }
+  .plans .upgrade-intro .btn { margin-top: 16px; }
+  .plan-table :is(td, th) { padding-block: 13px; }
+  .plan-table { margin-block: 12px; }
+  .plan-actions { justify-content: center; }
 }

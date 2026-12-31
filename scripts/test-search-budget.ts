@@ -17,6 +17,7 @@ import { POST } from "../src/app/api/search-live/route";
 import { KEEPALIVE_MS, SEARCH_BUDGET_MS } from "../src/lib/deadline";
 
 // Placeholders so the Adzuna path runs (into a stub) instead of bailing out on missing keys.
+process.env.AUTH_SECRET ??= "only-for-offline-fixtures";
 process.env.ADZUNA_APP_ID ??= "test-only";
 process.env.ADZUNA_APP_KEY ??= "test-only";
 
@@ -30,6 +31,7 @@ globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
   const url = input instanceof Request ? input.url : String(input);
   const host = new URL(url).host;
   calls[host] = (calls[host] ?? 0) + 1;
+  if (new URL(url).pathname === "/learned") return Promise.resolve(json({ biz: {}, tags: {} }));
   return route(url, init);
 }) as typeof fetch;
 
@@ -141,7 +143,8 @@ const scenarios: Scenario[] = [
     expect: (b, c) =>
       hasResults(b) ??
       callCount(c, 1, 0) ??
-      ((b.results as { d: number | null }[]).every((r) => r.d !== null && Math.abs(r.d - 4.97) < 0.01)
+      ((b.results as { d: number | null }[]).slice(0, 5).every((r) => r.d !== null && Math.abs(r.d - 4.97) < 0.01)
+        && (b.results as object[]).length === 6 && !("d" in (b.results as object[])[5]) && "sealed" in (b.results as object[])[5]
         ? null
         : "drive-time distances missing"),
   },

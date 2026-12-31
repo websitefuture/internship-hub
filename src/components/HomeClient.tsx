@@ -9,27 +9,29 @@ import { Pin } from "@/components/nest/Brand";
 import { Header, type View } from "@/components/nest/Header";
 import "./nest/workspace.css";
 import { Landing } from "@/components/nest/Landing";
-import { Matches, type LeadKind, type PartState } from "@/components/nest/Matches";
+import { Matches, type PartState } from "@/components/nest/Matches";
 import { PitchPanel } from "@/components/nest/PitchPanel";
 import { Practice } from "@/components/nest/Practice";
-import { Pro } from "@/components/nest/Pro";
+import { Pro, Limit, UnlockOffer } from "@/components/nest/Pro";
 import { Questions } from "@/components/nest/Questions";
 import "./nest/questions.css";
 import { followUpDue, Tracker } from "@/components/nest/Tracker";
-import { aiErrorText, fetchLearned, fetchPitch, forgetReplies, reportReply } from "@/lib/clientApi";
+import { aiErrorText, fetchPitch, forgetReplies, reportReply } from "@/lib/clientApi";
 import { NO_DETAILS, type Details, type EmailContext } from "@/lib/email";
 import { GMAIL_SCOPE, GMAIL_SEND } from "@/lib/flags";
 import { bearing } from "@/lib/geo";
-import { rankWithLearning, type Ranked } from "@/lib/learning";
+import { trackActivity } from "@/components/ViewTracker";
+import { currentPlan, remaining, resetDate, type Allowance, type Plan } from "@/lib/plan";
+import { applyPlan, clearGuestPlan, guestPlan } from "@/lib/planClient";
+import { isFull, isPreview, visibleRows, type Result } from "@/lib/shortlist";
+import type { Ranked } from "@/lib/learning";
 import { QUESTIONS } from "@/lib/questions";
 import { radiusMilesForAnswers, SCAN_FREE, SCAN_PRO, searchOsmFromBrowser, slimElements, type OverpassElement } from "@/lib/overpass";
 import { load, save } from "@/lib/storage";
-import type { Answers, Learned, LocationAnswer, Pitch, Question, ReplyResult, RoleKey, ScoredListing, TrackItem, UserProfile } from "@/lib/types";
+import type { Answers, LocationAnswer, Pitch, Question, ReplyResult, RoleKey, ScoredListing, TrackItem, UserProfile } from "@/lib/types";
 
-type TrackerState = { items: Record<string, TrackItem>; pro: boolean };
-const EMPTY_TRACKER: TrackerState = { items: {}, pro: false };
-// How many websites the AI reads by itself after a search, and per press of "Read more".
-const READ_SIZE: Record<LeadKind, number> = { company: 4, project: 2 };
+type TrackerState = { items: Record<string, TrackItem>; pro?: boolean };
+const EMPTY_TRACKER: TrackerState = { items: {} };
 type Found = Record<"posted" | "cold", PartState>;
 const DONE: Found = { posted: "done", cold: "done" };
 
@@ -70,14 +72,13 @@ const emailContext = (a: Answers): EmailContext => ({
   field: perRole(a, FIELD, (x) => x.toLowerCase()).slice(0, 2).join(" and ") || "this work",
   when: [remoteOnly(a) ? "working remotely" : "", WHEN[a.when ?? "flex"] ?? ""].filter(Boolean).join(" "),
 });
-// Lists saved before results came in three kinds can't be shown properly, so they are run again.
-const current = (list: ScoredListing[] | null | undefined): list is ScoredListing[] => Boolean(list?.length && list.every((c) => c.kind));
+const current = (list: Result[] | null | undefined): list is Result[] => Array.isArray(list) && list.every(c => c.kind);
 
 const GUEST: UserProfile = { name: "Guest", email: "" };
 
 function csvDownload(res: ScoredListing[]) {
   const rows: (string | number)[][] = [["Rank", "Kind", "Title", "Company", "Miles", "Location", "Score", "Link"]];
-  res.slice(0, 150).forEach((c, i) => {
+  res.forEach((c, i) => {
     rows.push([i + 1, c.kind === "posted" ? "Internship" : c.kind === "company" ? "Company to email" : "Small business", c.kind === "posted" ? c.title : "", c.company, c.d === null ? "Remote" : Math.round(c.d), c.locationLabel, c.s, c.url || c.websiteUrl || ""]);
   });
   const csv = rows.map((r) => r.map((x) => `"${String(x).replace(/"/g, '""')}"`).join(",")).join("\n");
@@ -124,7 +125,7 @@ export default function HomeClient() {
   const [answers, setAnswers] = useState<Answers>({});
   const [qIndex, setQIndex] = useState(0);
   const [qHint, setQHint] = useState("");
-  const [results, setResults] = useState<ScoredListing[] | null>(null);
+  const [results, setResults] = useState<Result[] | null>(null);
   const [coverage, setCoverage] = useState(true);
   // The two halves of a search run side by side and arrive on their own.
   const [found, setFound] = useState<Found>(DONE);
@@ -132,11 +133,16 @@ export default function HomeClient() {
   const [checking, setChecking] = useState(false);
   const [searchId, setSearchId] = useState(0);
   const searchRef = useRef(0);
-  const partsRef = useRef<Record<"posted" | "cold", ScoredListing[] | null>>({ posted: null, cold: null });
-  // runSearch is declared further down the component, and the post-sign-in effect above needs
-  // to start it. Held in a ref, refreshed in an effect rather than during render, because
-  // writing a ref while rendering is exactly the mistake React warns about.
-  const runSearchRef = useRef<((a: Answers, u: UserProfile) => Promise<void>) | null>(null);
+  const partsRef = useRef<Record<"posted" | "cold", Result[] | null>>({ posted: null, cold: null });
+  const searchUsageId = useRef("");
+  const sessionGeneration = useRef(0);
+  const starting = useRef(false);
+  const [plan, setPlan] = useState<Plan>(() => currentPlan());
+  const [planError, setPlanError] = useState("");
+  const [switching, setSwitching] = useState(false);
+  const [retryOpen, setRetryOpen] = useState(0);
+  const [expandError, setExpandError] = useState(false);
+  const [expanded, setExpanded] = useState<Record<string, Ranked>>({});
   const [hsCity, setHsCity] = useState("");
   const [openFor, setOpenFor] = useState<ScoredListing | null>(null);
   // Whether the list on screen came from a Nest Pro wide search.
@@ -144,15 +150,9 @@ export default function HomeClient() {
   const [pitches, setPitches] = useState<Record<string, Pitch>>({});
   const [reading, setReading] = useState<Record<string, boolean>>({});
   const [pitchError, setPitchError] = useState<Record<string, string>>({});
-  const [learned, setLearned] = useState<Learned | null>(null);
+  const pendingPitches = useRef(new Set<string>());
   const [tracker, setTracker] = useState<TrackerState>(EMPTY_TRACKER);
   const [details, setDetails] = useState<Details>(NO_DETAILS);
-  // Businesses whose websites the AI has read, or is reading, for this search.
-  const [readIds, setReadIds] = useState<string[]>([]);
-  const readIdsRef = useRef<string[]>([]);
-  const [batching, setBatching] = useState<Record<LeadKind, boolean>>({ company: false, project: false });
-  // The emails being reviewed one after another, when the student pressed "Review emails".
-  const [queue, setQueue] = useState<string[]>([]);
   // Set on the way back from connecting Gmail, to return to the email being approved.
   const [reopen, setReopen] = useState("");
   const [practiceId, setPracticeId] = useState("");
@@ -190,7 +190,6 @@ export default function HomeClient() {
       setQIndex(s?.qIndex ?? 0);
       setQHint("");
       setOpenFor(null);
-      setQueue([]);
     };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
@@ -251,8 +250,13 @@ export default function HomeClient() {
 
       fetch("/api/user-data")
         .then((r) => r.json())
-        .then((data: { answers?: Answers | null; results?: ScoredListing[] | null; tracker?: TrackerState | null }) => {
+        .then((data: { answers?: Answers | null; results?: Result[] | null; tracker?: TrackerState | null; plan?: Plan | null }) => {
+          if (authHandledRef.current !== sessionEmail) return;
           syncUser(data.answers?.loc);
+          setPlan(currentPlan(data.plan));
+          if (!data.plan && (data.tracker?.pro || guestPlan().pro || load<TrackerState>("tracker")?.pro)) {
+            void applyPlan(true, { action: "pro", on: true }).then(({ plan }) => setPlan(plan)).catch(() => setPlanError("Couldn’t restore Nest Pro. Try unlocking again."));
+          }
           // Pitches written before signing in on this browser are kept, and the newer copy of
           // each business wins.
           if (data.tracker?.items) {
@@ -260,20 +264,20 @@ export default function HomeClient() {
             setTracker((local) => {
               const items = { ...remote.items };
               for (const [id, t] of Object.entries(local.items)) if (!items[id] || items[id].updatedAt < t.updatedAt) items[id] = t;
-              return { items, pro: local.pro || remote.pro };
+              return { items };
             });
           }
           // Work done as a guest is not lost by signing in: with nothing saved on the account yet,
           // this browser's answers and list carry over.
           if (!data.answers) {
             data.answers = load<Answers>("answers");
-            data.results = load<ScoredListing[]>("results");
+            data.results = load<Result[]>("results");
             syncUser(data.answers?.loc);
           }
           if (data.answers) setAnswers(data.answers);
           // Restore straight to the shortlist instead of making a returning user click
           // through all nine questions again just to see the answers they already gave.
-          if (current(data.results)) {
+          if (current(data.results) && data.answers?.loc) {
             setResults(data.results);
             partsRef.current = { posted: data.results.filter((c) => c.kind === "posted"), cold: data.results.filter((c) => c.kind !== "posted") };
             setCoverage(true);
@@ -282,16 +286,8 @@ export default function HomeClient() {
             // already has rather than answering all nine questions again.
             go("res");
           } else if (data.answers && allAnswered(data.answers) && data.answers.loc) {
-            // Every question already answered, but no shortlist saved against the account:
-            // that is what happens when the search failed the last time round. Run it for
-            // them rather than walking them back through answers they have already given.
-            const saved = data.answers.loc;
-            runSearchRef.current?.(data.answers, {
-              name: sessionName ?? "You",
-              email: sessionEmail,
-              lat: saved.lat,
-              lng: saved.lng,
-            });
+            // Resuming is free. Start a search only on explicit submission.
+            if (justSignedIn || viewRef.current === "q") go("q", QUESTIONS.length - 1);
           } else if (data.answers && viewRef.current === "q") {
             // Half-finished form: pick up where they stopped rather than at question one.
             go("q", firstUnanswered(data.answers));
@@ -311,7 +307,7 @@ export default function HomeClient() {
         if (a?.loc && forStorage(a).loc!.lat !== a.loc.lat) save("answers", forStorage(a));
         if (p) setUser(a?.loc ? { ...p, lat: a.loc.lat, lng: a.loc.lng } : p);
         if (a) setAnswers(a);
-        const r = load<ScoredListing[]>("results");
+        const r = load<Result[]>("results");
         if (current(r) && a?.loc) {
           setResults(r);
           partsRef.current = { posted: r.filter((c) => c.kind === "posted"), cold: r.filter((c) => c.kind !== "posted") };
@@ -319,7 +315,7 @@ export default function HomeClient() {
           setHsCity(a.loc.label);
           go("res");
         } else if (r?.length && a?.loc && p && allAnswered(a)) {
-          void runSearchRef.current?.(a, p);
+          go("q", QUESTIONS.length - 1);
         }
       });
     }
@@ -336,7 +332,12 @@ export default function HomeClient() {
     try {
       const r = await fetch("/api/user-data", { method: "DELETE" });
       if (!r.ok) throw new Error(String(r.status));
+      searchRef.current++;
+      sessionGeneration.current++;
       await forgetReplies();
+      setPlan(currentPlan());
+      clearGuestPlan();
+      setExpanded({});
       setTracker(EMPTY_TRACKER);
       save("tracker", null);
       setDelState("done");
@@ -346,9 +347,17 @@ export default function HomeClient() {
   }
 
   async function handleSignOut() {
+    sessionGeneration.current++;
     if (status === "authenticated") await signOut({ redirect: false });
     // For a guest this button is "Clear my data", which includes the replies they reported.
-    else await forgetReplies().catch(() => {});
+    else {
+      clearGuestPlan();
+      await forgetReplies().catch(() => {});
+    }
+    setPlan(guestPlan());
+    setExpanded({});
+    setOpenFor(null);
+    setPlanError("");
     setUser(null);
     setAnswers({});
     setResults(null);
@@ -357,7 +366,6 @@ export default function HomeClient() {
     setDetails(NO_DETAILS);
     searchRef.current++;
     setComputing(false);
-    markRead([]);
     for (const k of ["profile", "answers", "results", "pitches", "scout", "read", "tracker", "details"]) save(k, null);
     authHandledRef.current = null;
     go("landing");
@@ -379,17 +387,18 @@ export default function HomeClient() {
     void Promise.resolve().then(() => {
       setNow(Date.now());
       const t = load<TrackerState>("tracker");
-      if (t?.items) setTracker((cur) => ({ items: { ...t.items, ...cur.items }, pro: t.pro || cur.pro }));
+      if (t?.pro && !load<Plan>("usage")) save("usage", { ...currentPlan(), pro: true });
+      setPlan(guestPlan());
+      if (t?.items) setTracker((cur) => ({ items: { ...t.items, ...cur.items } }));
       setDetails({ ...NO_DETAILS, ...(load<Details>("details") ?? {}) });
       setPitches((cur) => ({ ...(load<Record<string, Pitch>>("pitches") ?? {}), ...cur }));
-      if (!readIdsRef.current.length) setReadIds((readIdsRef.current = load<string[]>("read") ?? []));
       restoredRef.current = true;
     });
   }, []);
   useEffect(() => {
     if (!restoredRef.current) return;
     save("tracker", tracker);
-    if (status !== "authenticated" || (!Object.keys(tracker.items).length && !tracker.pro)) return;
+    if (status !== "authenticated" || !Object.keys(tracker.items).length) return;
     const t = setTimeout(() => {
       fetch("/api/user-data", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tracker }) }).catch(() => {});
     }, 1200);
@@ -400,38 +409,109 @@ export default function HomeClient() {
   }, [pitches]);
 
 
-  const autoReadRef = useRef<Set<string>>(new Set());
-  // Resolves to false only when a readable website was asked for and there was none.
-  async function readBusiness(c: ScoredListing, needSite = false, a: Answers = answers): Promise<boolean> {
-    if (autoReadRef.current.has(c.id)) return true;
-    autoReadRef.current.add(c.id);
-    setReading((r) => ({ ...r, [c.id]: true }));
-    setPitchError((e) => ({ ...e, [c.id]: "" }));
+  const signedIn = status === "authenticated";
+  useEffect(() => {
+    const refresh = () => setPlan(p => signedIn ? currentPlan(p) : guestPlan());
+    const interval = setInterval(refresh, 60_000);
+    window.addEventListener("focus", refresh);
+    window.addEventListener("storage", refresh);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener("focus", refresh);
+      window.removeEventListener("storage", refresh);
+    };
+  }, [signedIn]);
+
+  // Free search responses contain sealed previews. Only expand them after activation.
+  useEffect(() => {
+    if (!plan.pro || !results) return;
+    const pending = results.filter(isPreview).filter(r => r.sealed && !expanded[r.id]);
+    if (!pending.length) return;
+    const controller = new AbortController();
+    fetch("/api/shortlist", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ pro: true, sealed: pending.map(r => r.sealed) }),
+      signal: controller.signal,
+    }).then(async response => {
+      if (!response.ok) throw new Error("Unavailable");
+      const { rows } = await response.json() as { rows: Ranked[] };
+      if (controller.signal.aborted) return;
+      setExpanded(prev => ({ ...prev, ...Object.fromEntries(pending.map((c, i) => [c.id, rows[i]])) }));
+      setExpandError(false);
+    }).catch(() => {
+      if (!controller.signal.aborted) setExpandError(true);
+    });
+    return () => controller.abort();
+  }, [results, plan.pro, expanded, retryOpen]);
+
+  async function togglePro() {
+    if (switching || status === "loading") return;
+    setSwitching(true);
+    setPlanError("");
+    if (!plan.pro) trackActivity("unlock_clicked");
     try {
-      const pitch = await fetchPitch(c, c.kind === "company" ? perRole(a, FIELD, (x) => x) : perRole(a, HELP, (x) => `help with ${x}`).slice(0, 2), a.stage !== "hs", needSite);
-      if (!pitch) {
-        autoReadRef.current.delete(c.id);
-        return false;
-      }
-      setPitches((p) => ({ ...p, [c.id]: pitch }));
-    } catch (e) {
-      autoReadRef.current.delete(c.id);
-      setPitchError((x) => ({ ...x, [c.id]: aiErrorText(e) }));
-      throw e;
+      const result = await applyPlan(signedIn, { action: "pro", on: !plan.pro });
+      setPlan(result.plan);
+      if (!result.plan.pro) setExpanded({});
+    } catch {
+      setPlanError("Couldn’t save your plan. Please try again.");
     } finally {
-      setReading((r) => ({ ...r, [c.id]: false }));
+      setSwitching(false);
     }
-    return true;
   }
 
-  function refreshLearned(list: ScoredListing[]) {
-    fetchLearned(list.filter((c) => c.coldOutreach).map((c) => c.id))
-      .then(setLearned)
-      .catch(() => {});
+  async function reserve(kind: Allowance) {
+    setPlanError("");
+    try {
+      const id = crypto.randomUUID();
+      const result = await applyPlan(signedIn, { action: "reserve", kind, id });
+      setPlan(result.plan);
+      return result.allowed ? { id, pro: result.plan.pro } : null;
+    } catch {
+      setPlanError("Couldn’t check your monthly allowance. Try again.");
+      return null;
+    }
   }
-  useEffect(() => {
-    if (results?.some((c) => c.coldOutreach)) refreshLearned(results);
-  }, [results]);
+
+  async function settle(kind: Allowance, ticket: { id: string; pro: boolean }, success: boolean) {
+    if (ticket.pro) return;
+    const generation = sessionGeneration.current;
+    const op = { action: success ? "finish" as const : "release" as const, kind, id: ticket.id };
+    try {
+      const result = await applyPlan(signedIn, op).catch(() => applyPlan(signedIn, op));
+      if (sessionGeneration.current === generation) setPlan(result.plan);
+    } catch {
+      if (sessionGeneration.current !== generation) return;
+      setPlanError("Couldn’t sync your allowance. Reload to check it.");
+    }
+  }
+
+  async function writePitch(c: ScoredListing) {
+    if (!c.coldOutreach || pendingPitches.current.has(c.id) || pitches[c.id]) return;
+    const generation = sessionGeneration.current;
+    const run = searchRef.current;
+    pendingPitches.current.add(c.id);
+    setReading(r => ({ ...r, [c.id]: true }));
+    setPitchError(e => ({ ...e, [c.id]: "" }));
+    const ticket = await reserve("pitch");
+    let success = false;
+    try {
+      if (!ticket || run !== searchRef.current) return;
+      const interests = c.kind === "company" ? perRole(answers, FIELD, x => x) : perRole(answers, HELP, x => `help with ${x}`).slice(0, 2);
+      const pitch = await fetchPitch(c, interests, answers.stage !== "hs", ticket.id);
+      if (!pitch) throw new Error("No pitch");
+      if (run !== searchRef.current) return;
+      success = true;
+      setPitches(p => ({ ...p, [c.id]: pitch }));
+      trackActivity("pitch_made");
+    } catch (e) {
+      if (run === searchRef.current) setPitchError(x => ({ ...x, [c.id]: aiErrorText(e) }));
+    } finally {
+      if (ticket && sessionGeneration.current === generation) await settle("pitch", ticket, success);
+      pendingPitches.current.delete(c.id);
+      setReading(r => ({ ...r, [c.id]: false }));
+    }
+  }
 
   function updateItem(id: string, patch: Partial<TrackItem>) {
     setTracker((t) => (t.items[id] ? { ...t, items: { ...t.items, [id]: { ...t.items[id], ...patch, updatedAt: Date.now() } } } : t));
@@ -448,56 +528,8 @@ export default function HomeClient() {
     const c = tracker.items[id]?.listing;
     updateItem(id, { status: r ?? "sent" });
     if (c?.coldOutreach) {
-      reportReply(c, r)
-        .then(() => results && refreshLearned(results))
-        .catch(() => {});
+      void reportReply(c, r).catch(() => {});
     }
-  }
-  function markRead(ids: string[]) {
-    readIdsRef.current = ids;
-    setReadIds(ids);
-    save("read", ids);
-  }
-  // Worth reading: has a website, is not a chain, and has not been emailed already.
-  const unread = (kind: LeadKind, list: ScoredListing[]) =>
-    list.filter((c) => c.kind === kind && c.websiteUrl && !c.chain && !readIdsRef.current.includes(c.id) && (tracker.items[c.id]?.status ?? "draft") === "draft");
-  // Reads the next few websites and writes an email for each, two at a time so they appear steadily.
-  async function readMore(kind: LeadKind, list: ScoredListing[], a: Answers = answers) {
-    const run = searchRef.current;
-    const pool = unread(kind, list);
-    const waiting = pool.slice(0, READ_SIZE[kind]);
-    // Some websites refuse to be read. Those are swapped for the next place on the list, because
-    // an email that can't mention anything real about a business isn't worth sending.
-    const spare = pool.slice(READ_SIZE[kind], READ_SIZE[kind] * 3);
-    if (!waiting.length) return;
-    setBatching((b) => ({ ...b, [kind]: true }));
-    markRead([...readIdsRef.current, ...waiting.map((c) => c.id)]);
-    const worker = async () => {
-      for (let c = waiting.shift(); c && run === searchRef.current; c = waiting.shift()) {
-        const id = c.id;
-        try {
-          if ((await readBusiness(c, true, a)) || run !== searchRef.current) continue;
-        } catch {
-          // The AI is out of its free allowance or down. Stop, and leave the rest to be read later.
-          if (run !== searchRef.current) return;
-          const left = new Set([id, ...waiting.splice(0).map((x) => x.id)]);
-          markRead(readIdsRef.current.filter((x) => !left.has(x)));
-          return;
-        }
-        const swap = spare.shift();
-        markRead(readIdsRef.current.flatMap((x) => (x === id ? (swap ? [swap.id] : []) : [x])));
-        if (swap) waiting.push(swap);
-      }
-    };
-    await Promise.all([worker(), worker()]);
-    if (run === searchRef.current) setBatching((b) => ({ ...b, [kind]: false }));
-  }
-  function nextInQueue(after: string) {
-    const rest = queue.slice(queue.indexOf(after) + 1);
-    const c = everyone.find((x) => x.id === rest[0]);
-    if (c) openListing(c);
-    else setQueue([]);
-    return Boolean(c);
   }
   function connectGmail(id: string) {
     void signIn("google", { callbackUrl: `/?gmail=${encodeURIComponent(id)}` }, { scope: `openid email profile ${GMAIL_SCOPE}`, include_granted_scopes: "true", prompt: "consent" });
@@ -505,7 +537,6 @@ export default function HomeClient() {
 
   function openListing(c: ScoredListing) {
     setOpenFor(c);
-    if (c.coldOutreach && !pitches[c.id]) readBusiness(c).catch(() => {});
   }
 
   const currentQ = QUESTIONS[qIndex];
@@ -535,46 +566,55 @@ export default function HomeClient() {
     });
   }
 
-  // The search, separated from the question flow that used to contain it. A returning account
-  // with a full set of answers and no saved shortlist needs to run exactly this, and making
-  // them press Next through nine questions they had already answered to get there was the
-  // complaint.
-  useEffect(() => {
-    runSearchRef.current = runSearch;
-  });
-
-  // Two searches side by side: posted internships, and businesses to write to. Internships usually
-  // arrive in a few seconds and go on screen at once; the free map service takes longer.
-  async function runSearch(a: Answers, finalUser: UserProfile, pro = false) {
+  // Start both sources together, but reserve just once for the complete search.
+  async function searchAgain() {
+    if (starting.current || !answers.loc || status === "loading") return;
+    const generation = sessionGeneration.current;
+    const a = answers;
+    const finalUser = { ...(user ?? GUEST), lat: answers.loc.lat, lng: answers.loc.lng };
+    starting.current = true;
+    setComputing(true);
+    const ticket = await reserve("search");
+    starting.current = false;
+    if (generation !== sessionGeneration.current) return;
+    if (!ticket) {
+      setComputing(false);
+      return;
+    }
+    const { pro } = ticket;
+    searchUsageId.current = ticket.id;
     const id = ++searchRef.current;
     partsRef.current = { posted: null, cold: null };
     placeRef.current = {};
     setSearchId(id);
     setUser(finalUser);
-    setComputing(true);
     setResults(null);
     setFound({ posted: "loading", cold: "loading" });
-    setBatching({ company: false, project: false });
+    setExpanded({});
+    setExpandError(false);
     setPitches({});
     setPitchError({});
     setReading({});
     setWide(pro);
     setChecking(false);
-    markRead([]);
     save("pitches", null);
     save("results", null);
     if (status !== "authenticated") {
-      save("profile", finalUser);
+      save("profile", GUEST);
       save("answers", forStorage(a));
     }
-    autoReadRef.current = new Set();
-    await Promise.all([runPart("posted", a, pro, id), runPart("cold", a, pro, id)]);
+    const posted = runPart("posted", a, pro, id);
+    const cold = runPart("cold", a, pro, id, posted);
+    const completed = (await Promise.all([posted, cold])).some(Boolean);
+    if (generation !== sessionGeneration.current) return;
+    if (completed) trackActivity("search_finished");
+    await settle("search", ticket, completed);
   }
 
-  async function runPart(part: "posted" | "cold", a: Answers, pro: boolean, id = searchRef.current) {
+  async function runPart(part: "posted" | "cold", a: Answers, pro: boolean, id = searchRef.current, postings?: Promise<boolean | undefined>) {
     const loc = a.loc!;
     setFound((f) => ({ ...f, [part]: "loading" }));
-    let list: ScoredListing[] = [];
+    let list: Result[] = [];
     let failed = false;
     let unread = 0;
     try {
@@ -588,20 +628,23 @@ export default function HomeClient() {
         osm = await searchOsmFromBrowser(loc.lat, loc.lng, radiusMilesForAnswers(a.max), roles, other, pro ? SCAN_PRO : SCAN_FREE)
           .then(slimElements)
           .catch(() => undefined);
+        // How many free places remain is known when postings arrive. The slow
+        // map lookup has already been running in parallel.
+        if (!pro) await postings;
       }
       if (id !== searchRef.current) return;
       const res = await fetch("/api/search-live", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ answers: a, loc, osm, pro, cold: part === "cold" }),
+        body: JSON.stringify({ answers: a, loc, osm, pro, cold: part === "cold", postedCount: partsRef.current.posted?.length, usageId: searchUsageId.current }),
       });
-      const data = (await res.json()) as { results?: ScoredListing[]; error?: string; coverage?: boolean; hsCity?: string; town?: string; countryCode?: string; unread?: number };
+      const data = (await res.json()) as { results?: Result[]; error?: string; coverage?: boolean; hsCity?: string; town?: string; countryCode?: string; unread?: number };
       if (id !== searchRef.current) return;
       list = data.results ?? [];
       unread = data.unread ?? 0;
       // An empty list because the search could not run is a different thing from an empty list
       // because nowhere matched, and each says so on the page.
-      failed = Boolean(data.error) && !list.length;
+      failed = !res.ok || !Array.isArray(data.results) || (Boolean(data.error) && !list.length);
       if (part === "posted") setCoverage(data.coverage !== false);
       if (data.hsCity ?? data.town) setHsCity(data.hsCity ?? data.town!);
       if (data.town && data.countryCode) placeRef.current = { town: data.town, countryCode: data.countryCode };
@@ -621,15 +664,12 @@ export default function HomeClient() {
     }
     // Who can apply is usually further down a posting than the search shows, so for a high
     // schooler the rest are read in full, and the ones that say yes join the list.
-    if (part === "posted" && unread && a.stage === "hs") void checkPostings(a, id, unread);
-    if (part === "cold" && list.length) {
-      void readMore("company", list, a);
-      if (!remoteOnly(a)) void readMore("project", list, a);
-    }
-    keepResults(a);
+    if (part === "posted" && unread && a.stage === "hs") void checkPostings(a, id, unread, pro);
+    if (all.length || !failed) keepResults(a);
+    return !failed;
   }
 
-  async function checkPostings(a: Answers, id: number, unread: number) {
+  async function checkPostings(a: Answers, id: number, unread: number, pro: boolean) {
     setChecking(true);
     try {
       let left = unread;
@@ -638,9 +678,9 @@ export default function HomeClient() {
         const res = await fetch("/api/search-live", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ answers: a, loc: { ...a.loc, ...placeRef.current }, read: true }),
+          body: JSON.stringify({ answers: a, loc: { ...a.loc, ...placeRef.current }, read: true, pro, usageId: searchUsageId.current }),
         });
-        const data = (await res.json()) as { results?: ScoredListing[]; error?: string; unread?: number };
+        const data = (await res.json()) as { results?: Result[]; error?: string; unread?: number };
         if (id !== searchRef.current) return;
         if (data.error || !data.results) break;
         partsRef.current.posted = data.results;
@@ -660,13 +700,13 @@ export default function HomeClient() {
   // Saved once both halves are in, so a reload never restores half a list.
   function keepResults(a: Answers) {
     const { posted, cold } = partsRef.current;
-    if (!posted || !cold || !(posted.length + cold.length)) return;
+    if (!posted || !cold) return;
     const all = [...posted, ...cold];
     if (status === "authenticated") {
       fetch("/api/user-data", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ answers: forStorage(a), results: all.slice(0, 200) }),
+        body: JSON.stringify({ answers: forStorage(a), results: all }),
       }).catch(() => {});
     } else save("results", all);
   }
@@ -683,12 +723,7 @@ export default function HomeClient() {
       return;
     }
 
-    await searchAgain(false);
-  }
-
-  function searchAgain(pro: boolean) {
-    const loc = answers.loc!;
-    return runSearch(answers, { ...(user ?? GUEST), lat: loc.lat, lng: loc.lng }, pro);
+    await searchAgain();
   }
 
   function goBack() {
@@ -698,40 +733,34 @@ export default function HomeClient() {
     }
   }
 
-  // Internships keep the order the server gave them (who can apply, then match, no employer
-  // twice in a row). Businesses are re-ranked here by what students have reported back.
   const ranked = useMemo(() => {
-    const cold = rankWithLearning((results ?? []).filter((c) => c.coldOutreach), learned, pitches);
-    return {
-      posted: (results ?? []).filter((c) => !c.coldOutreach && (answers.stage !== "hs" || c.openTo === "hs")).map((c): Ranked => ({ ...c, base: c.s, yesHere: 0, tagNote: "" })),
-      company: cold.filter((c) => c.kind === "company"),
-      project: cold.filter((c) => c.kind === "project"),
-    };
-  }, [results, learned, pitches, answers.stage]);
-  const everyone = [...ranked.posted, ...ranked.company, ...(remoteOnly(answers) ? [] : ranked.project)];
+    const rows = (results ?? []).map(c => plan.pro && isPreview(c) ? expanded[c.id] ?? c : c);
+    return visibleRows(rows, plan.pro, answers.stage === "hs", remoteOnly(answers));
+  }, [results, answers, expanded, plan.pro]);
+  const everyone = useMemo(() => ranked.filter(isFull), [ranked]);
+  const firstLocked = ranked.find(isPreview);
+  const lockControl = !plan.pro
+    ? <UnlockOffer disabled={switching || status === "loading"} onClick={togglePro} />
+    : expandError
+      ? <button className="btn sm ghost" onClick={() => { setRetryOpen(n => n + 1); setExpandError(false); }}>Retry unlocking</button>
+      : <span role="status">Opening results…</span>;
+  const limit = (kind: Allowance) => !plan.pro && remaining(plan, kind) === 0
+    ? <Limit kind={kind} month={plan.month}>{lockControl}</Limit>
+    : null;
   const items = Object.values(tracker.items);
   const due = items.filter((t) => followUpDue(t, now)).length;
 
   const dial: DialPoint[] = useMemo(() => {
     if (user?.lat === undefined || user.lng === undefined) return [];
     const lim = radiusMilesForAnswers(answers.max);
-    return [...ranked.posted, ...ranked.company, ...(remoteOnly(answers) ? [] : ranked.project)].slice(0, 200).map((c) => ({
+    return everyone.slice(0, 200).map((c) => ({
       label: c.coldOutreach ? c.company : c.title,
       d: c.d,
       b: c.lat === null || c.lng === null ? 0 : bearing(user.lat!, user.lng!, c.lat, c.lng),
       lim,
       kind: c.kind,
     }));
-  }, [ranked, user, answers]);
-
-  function reviewEmails(kind: LeadKind) {
-    const rank = { good: 0, possible: 1, long: 2 };
-    const list = ranked[kind]
-      .filter((c) => readIds.includes(c.id) && pitches[c.id] && pitches[c.id].fit !== "long" && (tracker.items[c.id]?.status ?? "draft") === "draft")
-      .sort((x, y) => rank[pitches[x.id].fit] - rank[pitches[y.id].fit]);
-    setQueue(list.map((c) => c.id));
-    if (list[0]) openListing(list[0]);
-  }
+  }, [everyone, user, answers]);
 
   const inApp = hasList || items.length > 0;
   const start = () => go(hasList ? "res" : user ? "q" : "auth", firstUnanswered(answers));
@@ -741,6 +770,7 @@ export default function HomeClient() {
       <Header key={view} view={view} inApp={inApp} signedIn={status === "authenticated"} guest={Boolean(user)}
         due={due} go={go} start={start} signOut={handleSignOut} />
 
+      {planError && !openFor && <p className="wrap plan-error" role="alert">{planError}</p>}
       {view === "landing" && !computing && <Landing onStart={start} returning={hasList} onPro={() => go("pro")} />}
 
       {view === "auth" && !computing && (
@@ -782,6 +812,7 @@ export default function HomeClient() {
       {view === "q" && !computing && (
         <Questions
           index={qIndex}
+          limit={limit("search")}
           answers={answers}
           disabled={isAnswerEmpty(currentQ, answers)}
           hint={qHint}
@@ -802,9 +833,11 @@ export default function HomeClient() {
           key={searchId}
           hs={answers.stage === "hs"}
           field={fieldText(answers)}
-          posted={ranked.posted}
-          companies={ranked.company}
-          projects={remoteOnly(answers) || (found.cold === "done" && !ranked.project.length) ? null : ranked.project}
+          posted={ranked.filter(c => c.kind === "posted")}
+          companies={ranked.filter(c => c.kind === "company")}
+          projects={remoteOnly(answers) ? null : ranked.filter(c => c.kind === "project")}
+          firstLocked={firstLocked?.id}
+          unlock={lockControl}
           postedState={found.posted}
           coldState={found.cold}
           checking={checking}
@@ -812,17 +845,12 @@ export default function HomeClient() {
           dial={dial}
           pitches={pitches}
           reading={reading}
-          errors={pitchError}
           tracker={tracker.items}
-          readIds={readIds}
-          batch={{
-            company: { running: batching.company, left: unread("company", ranked.company).length, size: READ_SIZE.company },
-            project: { running: batching.project, left: unread("project", ranked.project).length, size: READ_SIZE.project },
-          }}
           onOpen={openListing}
-          onRead={(kind) => void readMore(kind, ranked[kind])}
-          onReview={reviewEmails}
-          onRetry={(part) => void runPart(part, answers, wide)}
+          onRetry={part => {
+            if (found.posted === "failed" && found.cold === "failed") void searchAgain();
+            else void runPart(part, answers, wide);
+          }}
           actions={
             <>
               <button className="btn ghost sm" aria-label="Change answers" title="Change answers" onClick={() => go("q", 0)}>
@@ -837,11 +865,23 @@ export default function HomeClient() {
           }
           wide={
             <div className="side-pro">
-              <h2>{wide ? "Wide search is on" : "Search more businesses"}</h2>
-              {!wide && (
-                <button className="btn sm lime" onClick={() => (tracker.pro ? void searchAgain(true) : go("pro"))}>
-                  {tracker.pro ? "Run a wide search" : "See Nest Pro"}
-                </button>
+              {plan.pro ? (
+                <>
+                  <h2>{wide ? "Wide search is on" : "Nest Pro is active"}</h2>
+                  {!wide && <button className="btn sm lime" onClick={() => void searchAgain()}>Run a wide search</button>}
+                </>
+              ) : (
+                <>
+                  <h2>Free this month</h2>
+                  <div className="usage-summary">
+                    <span>Searches left <b>{remaining(plan, "search")}</b></span>
+                    <span>AI pitches left <b>{remaining(plan, "pitch")}</b></span>
+                  </div>
+                  {(!remaining(plan, "search") || !remaining(plan, "pitch")) && <p>Resets {resetDate(plan.month)} at midnight UTC.</p>}
+                  {!firstLocked && (!remaining(plan, "search") || !remaining(plan, "pitch"))
+                    ? lockControl
+                    : <button className="link" onClick={() => go("pro")}>Compare plans</button>}
+                </>
               )}
             </div>
           }
@@ -851,7 +891,7 @@ export default function HomeClient() {
       {view === "track" && !computing && (
         <Tracker
           items={items}
-          pro={tracker.pro}
+          pro={plan.pro}
           now={now}
           details={details}
           emailFor={(id) => tracker.items[id]?.listing.contactEmail || pitches[id]?.email || ""}
@@ -874,13 +914,14 @@ export default function HomeClient() {
         />
       )}
 
-      {view === "practice" && !computing && <Practice key={practiceId} items={items} startId={practiceId} pro={tracker.pro} onPro={() => go("pro")} />}
+      {view === "practice" && !computing && <Practice key={practiceId} items={items} startId={practiceId} pro={plan.pro} onPro={() => go("pro")} />}
 
       {view === "pro" && !computing && (
         <Pro
-          on={tracker.pro}
-          onToggle={() => setTracker((t) => ({ ...t, pro: !t.pro }))}
-          onWide={() => (allAnswered(answers) ? void searchAgain(true) : start())}
+          on={plan.pro}
+          disabled={switching || status === "loading"}
+          onToggle={togglePro}
+          onWide={() => (allAnswered(answers) ? void searchAgain() : start())}
           onTracker={() => go("track")}
           onPractice={() => go("practice")}
         />
@@ -890,7 +931,7 @@ export default function HomeClient() {
         <footer className="foot">
           <div className="wrap">
             <p>
-              Internships from Adzuna and employers&apos; own sites. Businesses from OpenStreetMap. Emails are written by AI, so read before you send.
+              Internships from Adzuna and employers&apos; own sites. Businesses from OpenStreetMap. Check any AI draft before sending.
             </p>
             <div className="foot-row">
               <nav aria-label="Legal">
@@ -919,37 +960,31 @@ export default function HomeClient() {
         </footer>
       )}
 
-      {openFor && (
+      {openFor && (view === "track" || tracker.items[openFor.id] || everyone.some(c => c.id === openFor.id)) && (
         <PitchPanel
           key={openFor.id}
           c={openFor}
           item={tracker.items[openFor.id]}
           pitch={pitches[openFor.id] ?? null}
           loading={Boolean(reading[openFor.id])}
-          error={pitchError[openFor.id] ?? ""}
+          error={pitchError[openFor.id] || planError}
+          limit={limit("pitch")}
           details={details}
           context={emailContext(answers)}
-          queue={queue.includes(openFor.id) ? [queue.indexOf(openFor.id) + 1, queue.length] : null}
           canSend={GMAIL_SEND && (session?.gmailUntil ?? 0) > now}
           onConnect={GMAIL_SEND ? () => connectGmail(openFor.id) : undefined}
-          onNext={() => {
-            if (!nextInQueue(openFor.id)) setOpenFor(null);
-          }}
           inCalifornia={/\bCalifornia\b|,\s*CA\b/.test(`${hsCity} ${answers.loc?.label ?? ""} ${openFor.locationLabel}`)}
           onDetails={(d) => {
             setDetails(d);
             save("details", d);
           }}
-          onRetry={() => void readBusiness(openFor).catch(() => {})}
+          onWrite={() => void writePitch(openFor)}
           onSaveDraft={(subject, body) => saveItem(openFor, { subject, body })}
           onSent={(subject, body) => {
             setNow(Date.now());
             saveItem(openFor, { subject, body, status: "sent", sentAt: Date.now() });
           }}
-          onClose={() => {
-            setOpenFor(null);
-            setQueue([]);
-          }}
+          onClose={() => setOpenFor(null)}
         />
       )}
     </>

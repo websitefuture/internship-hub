@@ -1,3 +1,4 @@
+import { ACTIVITIES, type Activity, type ActivityRecord } from "./activity";
 // Shared by the stats page (server) and its dashboard (browser): the time ranges, and the sums
 // behind the totals, the graph, the breakdowns and the visitor list. Pure functions only, so the
 // browser can recompute everything instantly when the range, metric or data changes.
@@ -168,3 +169,14 @@ export const regionName = (() => {
     return (code: string) => code;
   }
 })();
+
+export function activityCounts(rows: ActivityRecord[], start: string, end: string) {
+  const counts = (Object.keys(ACTIVITIES) as Activity[]).map(key => ({ key, label: ACTIVITIES[key], count: 0 }));
+  for (const row of rows) {
+    const day = dayOf(row.at);
+    if (day < start || day > end) continue;
+    const item = counts.find(c => c.key === row.event);
+    if (item) item.count++;
+  }
+  return counts;
+}

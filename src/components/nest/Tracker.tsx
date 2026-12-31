@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { AlarmClock, ArrowRight, CheckCheck, ChevronDown, ChevronRight, Clock3, FilePenLine, Inbox, MessageCircle, Send, Trash2 } from "lucide-react";
+import { openGmailDraft } from "@/components/ViewTracker";
 import { aiErrorText, fetchFollowUp } from "@/lib/clientApi";
 import { fill, gmail, mailto, type Details } from "@/lib/email";
 import type { ReplyResult, TrackItem } from "@/lib/types";
@@ -72,9 +73,14 @@ function FollowUp({ t, p }: { t: TrackItem; p: Props }) {
         <textarea rows={8} value={t.followUp} onChange={(e) => p.onUpdate(id, { followUp: e.target.value })} />
       </label>
       <div className="cta-row">
-        <a className="btn sm" href={gmail(to, subject, t.followUp)} target="_blank" rel="noopener noreferrer" onClick={() => setOpened(true)}>
+        <button className="btn sm" onClick={() => {
+          const ok = openGmailDraft(gmail(to, subject, t.followUp ?? ""));
+          setOpened(ok);
+          setErr(ok ? "" : "Allow pop-ups to open your draft in Gmail.");
+        }}>
           Approve and open in Gmail
-        </a>
+        </button>
+        {err && <span role="alert">{err}</span>}
         <a className="btn ghost sm" href={mailto(to, subject, t.followUp)} onClick={() => setOpened(true)}>
           Other email app
         </a>

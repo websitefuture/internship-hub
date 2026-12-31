@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   ArrowLeft, ArrowLeftRight, ArrowRight, Backpack, Banknote, BriefcaseBusiness, Building2,
   BusFront, CalendarDays, Car, CarFront, ChartNoAxesCombined, Check, Clock3, CodeXml,
@@ -276,9 +276,10 @@ function CityPicker({ value, onPick, nav }: {
   );
 }
 
-export function Questions({ index, answers, disabled, hint, onBack, onNext, onPick, onLocation, onOther }: {
+export function Questions({ index, limit, answers, disabled, hint, onBack, onNext, onPick, onLocation, onOther }: {
   index: number;
   answers: Answers;
+  limit?: ReactNode;
   disabled: boolean;
   hint: string;
   onBack: () => void;
@@ -334,7 +335,7 @@ export function Questions({ index, answers, disabled, hint, onBack, onNext, onPi
                 />
               </label>
             )}
-            <QuestionNav {...nav} />
+            {nav.last && limit ? <><div className="q-nav"><button className="btn ghost" onClick={onBack}><ArrowLeft size={19} aria-hidden /> Back</button></div>{limit}</> : <QuestionNav {...nav} />}
           </>
         )}
         {hint && <p className="q-message" role="status">{hint}</p>}
