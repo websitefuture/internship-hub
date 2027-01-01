@@ -257,6 +257,7 @@ function CityPicker({ value, onPick, nav }: {
           role="combobox"
           aria-label="Search for a city or address"
           aria-expanded={expanded}
+          aria-busy={loading}
           aria-controls="city-options"
           aria-autocomplete="list"
           aria-activedescendant={expanded && active !== -1 ? `place-${active}` : undefined}
@@ -298,6 +299,7 @@ function CityPicker({ value, onPick, nav }: {
               <button
                 id={`place-${i}`}
                 role="option"
+                aria-label={g.fullLabel}
                 aria-selected={i === active}
                 tabIndex={-1}
                 onMouseDown={(e) => e.preventDefault()}

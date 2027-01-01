@@ -209,7 +209,7 @@
   background: var(--raise);
   box-shadow: 0 16px 42px #0005;
 }
-.quiz .citysearch:has([aria-expanded="true"]) ~ :is(.q-locate, .q-nav) {
+.quiz .citysearch:has([aria-expanded="true"], [aria-busy="true"]) ~ :is(.q-locate, .q-nav) {
   visibility: hidden;
 }
 .quiz .citysearch li + li {
